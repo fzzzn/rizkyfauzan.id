@@ -244,7 +244,7 @@ const isReady: Ref<boolean> = ref(false)
 const isIndonesian = computed(() => currentLang.value === 'id')
 
 useSeoMeta({
-    title: () => (isIndonesian.value ? 'CV & Resume - Network Engineer' : 'Resume - Network Engineer'),
+    title: () => (isIndonesian.value ? 'CV & Resume' : 'Resume'),
     description: () => (isIndonesian.value
         ? 'CV dan resume Rizky Fauzan Hanif, Network & DevOps Engineer bersertifikasi MTCNA, MTCTCE, dan IPv6 Sage di Yogyakarta.'
         : 'Professional resume of Rizky Fauzan Hanif, Network & DevOps Engineer with MTCNA, MTCTCE, and IPv6 Sage certifications.'),

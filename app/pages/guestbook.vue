@@ -416,7 +416,7 @@ onMounted(async () => {
             config_missing: 'Authentication is unavailable: the server is not configured.',
             auth_failed: 'Authentication failed. Please try again.',
         }
-        error.value = errorMessages[route.query.error as string] || `Authentication error: ${route.query.error}`
+        error.value = errorMessages[route.query.error as string] || 'Authentication failed. Please try again.'
     }
 
     await Promise.all([fetchUser(), fetchMessages(hasAuthError)])

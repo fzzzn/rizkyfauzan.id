@@ -17,7 +17,8 @@ name="heroicons-outline:menu-alt-2" size="24"
         <div
 v-show="isOpen" id="sidebar-panel" ref="sidebarPanel"
             class="fixed lg:absolute left-0 top-0 h-full w-screen lg:w-130 bg-neutral-900 lg:rounded-lg z-40 lg:z-50 overflow-hidden flex flex-col"
-            role="dialog" aria-modal="true" aria-labelledby="sidebar-title">
+            role="dialog" aria-modal="true" aria-labelledby="sidebar-title"
+            @keydown="trapFocus">
             <div class="absolute -bottom-10 left-0 text-white/40 pointer-events-none">
                 <span class="text-[10rem]" aria-hidden="true">💤</span>
             </div>
@@ -113,6 +114,42 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 // Off-screen in its own width on phones, clear of the page edge on desktop.
 const panelStart = () => window.innerWidth < 1024 ? '-100%' : -2000
 let closeTriggeredByLink = false
+let previousBodyOverflow: string | null = null
+const FOCUSABLE_SELECTOR = 'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+const lockBodyScroll = (): void => {
+    if (previousBodyOverflow === null) {
+        previousBodyOverflow = document.body.style.overflow
+        document.body.style.overflow = 'hidden'
+    }
+}
+
+const unlockBodyScroll = (): void => {
+    if (previousBodyOverflow !== null) {
+        document.body.style.overflow = previousBodyOverflow
+        previousBodyOverflow = null
+    }
+}
+
+const trapFocus = (event: KeyboardEvent): void => {
+    if (event.key !== 'Tab' || !isOpen.value || !sidebarPanel.value) return
+    const focusables = Array.from(sidebarPanel.value.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        .filter(el => el.offsetParent !== null)
+    if (!focusables.length) return
+    const first = focusables[0]!
+    const last = focusables[focusables.length - 1]!
+    const active = document.activeElement
+    if (event.shiftKey && active === first) {
+        event.preventDefault()
+        last.focus()
+    } else if (!event.shiftKey && active === last) {
+        event.preventDefault()
+        first.focus()
+    } else if (!sidebarPanel.value.contains(active)) {
+        event.preventDefault()
+        first.focus()
+    }
+}
 
 const isActiveRoute = (href: string): boolean => {
     if (href === '/') {
@@ -128,7 +165,7 @@ const focusToggle = (): void => {
 const handleOpen = (): void => {
     closeTriggeredByLink = false
     isOpen.value = true
-    document.body.style.overflow = 'hidden'
+    lockBodyScroll()
 
     gsap.set(backdrop.value, { visibility: 'visible' })
     const panel = sidebarPanel.value
@@ -158,7 +195,7 @@ const handleClose = (): void => {
     const panel = sidebarPanel.value
     const restoreScroll = () => {
         isOpen.value = false
-        document.body.style.overflow = ''
+        unlockBodyScroll()
         // A link click already moved focus into the new page; pulling it back
         // to the menu button would drop the visitor at the top of the page.
         if (!closeTriggeredByLink) focusToggle()
@@ -218,7 +255,7 @@ onUnmounted(() => {
     document.removeEventListener('keydown', onDocumentKeydown)
     panelTween.value?.kill()
     backdropTween.value?.kill()
-    document.body.style.overflow = ''
+    unlockBodyScroll()
 })
 </script>
 

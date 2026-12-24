@@ -10,9 +10,11 @@
     </div>
     <div class="flex items-start space-x-4">
       <img
-        v-if="showAvatar"
+        v-if="message.avatar_url && showAvatar"
         :src="message.avatar_url"
         :alt="message.username"
+        width="48"
+        height="48"
         class="h-12 w-12 rounded-full shrink-0 object-cover"
         @error="showAvatar = false">
       <div v-else class="h-12 w-12 rounded-full shrink-0 bg-muted/20 flex items-center justify-center" aria-hidden="true">
@@ -101,7 +103,7 @@
               </div>
             </div>
           </form>
-          <p v-else class="text-secondary leading-relaxed whitespace-pre-wrap">{{ message.message }}</p>
+          <p v-else class="text-secondary leading-relaxed whitespace-pre-wrap break-words">{{ message.message }}</p>
         </div>
       </div>
     </div>
@@ -109,7 +111,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 interface Message {
   id: number | string
@@ -147,6 +149,10 @@ const confirmingDelete = ref(false)
 const editing = ref(false)
 const draft = ref('')
 const showAvatar = ref(true)
+
+watch(() => props.message.avatar_url, () => {
+  showAvatar.value = true
+})
 
 const isAuthor = computed((): boolean => {
   return props.currentUser !== null && props.currentUser.id.toString() === props.message.user_id.toString()

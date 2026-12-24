@@ -7,6 +7,8 @@ enter-active-class="transition ease-out duration-300" enter-from-class="opacity-
             leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 translate-y-2">
             <div
 v-if="showToast"
+                role="status"
+                aria-live="polite"
                 class="fixed bottom-20 left-1/2 transform -translate-x-1/2 z-50 bg-inverse-bg text-inverse-fg px-4 py-3 rounded-lg shadow-lg flex items-center space-x-2">
                 <Icon name="heroicons:check-circle" size="20" class="text-emerald-400 dark:text-emerald-700" />
                 <span class="font-medium">Discord username copied to clipboard!</span>
@@ -170,7 +172,7 @@ import type { DiscordActivity } from '~/utils/discord'
 useScrollReveal('[data-reveal], [data-reveal-grid]')
 
 useSeoMeta({
-    title: 'Contact — Network Engineer',
+    title: 'Contact',
     description: 'Get in touch with Rizky Fauzan Hanif via email, LinkedIn, X (Twitter), Discord, or Telegram. Network & DevOps Engineer available for opportunities and collaborations.',
     ogTitle: 'Contact Rizky Fauzan Hanif — Network Engineer',
     ogDescription: 'Connect with Rizky Fauzan Hanif, Network & DevOps Engineer. Available via email, LinkedIn, X (Twitter), Discord, and Telegram.',
@@ -198,12 +200,15 @@ const DISCORD_USER_ID = '536379400686665778'
 const DISCORD_USERNAME = 'fzzzn_'
 
 // Function to copy Discord username
+let toastTimer: ReturnType<typeof setTimeout> | null = null
 const copyDiscord = async (): Promise<void> => {
     const success = await copyDiscordUsername(DISCORD_USERNAME)
     if (success) {
         showToast.value = true
-        setTimeout(() => {
+        if (toastTimer !== null) clearTimeout(toastTimer)
+        toastTimer = setTimeout(() => {
             showToast.value = false
+            toastTimer = null
         }, 3000)
     }
 }
@@ -233,7 +238,7 @@ const getElapsedTime = (startTimestamp: number): string | null => {
 
     const now = Date.now()
     const start = new Date(startTimestamp).getTime()
-    const elapsed = now - start
+    const elapsed = Math.max(0, now - start)
 
     const seconds = Math.floor(elapsed / 1000)
     const minutes = Math.floor(seconds / 60)
@@ -270,6 +275,10 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+    if (toastTimer !== null) {
+        clearTimeout(toastTimer)
+        toastTimer = null
+    }
     if (statusInterval !== null) {
         clearInterval(statusInterval)
         statusInterval = null

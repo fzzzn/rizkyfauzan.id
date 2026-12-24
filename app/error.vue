@@ -1,5 +1,5 @@
 <template>
-  <div ref="pageRef" class="h-screen lg:py-6 lg:px-6 flex flex-col transition-all duration-400" :class="{ 'opacity-0 blur-sm': leaving }">
+  <div ref="pageRef" class="h-dvh lg:py-6 lg:px-6 flex flex-col transition-all duration-400" :class="{ 'opacity-0 blur-sm': leaving }">
     <div class="flex-1 flex flex-col lg:rounded-xl lg:border lg:border-line lg:overflow-hidden relative">
       <navigation-bar />
       <main class="flex-1 flex items-center justify-center p-6">
@@ -29,9 +29,8 @@ class="group text-xl font-bold cursor-pointer" aria-label="Go back to home page"
           </button>
         </div>
       </main>
-      <web-footer class="hidden lg:block" />
+      <web-footer />
     </div>
-    <web-footer class="block lg:hidden" />
   </div>
 </template>
 
@@ -49,42 +48,62 @@ useSeoMeta({
 })
 
 const leaving = ref(false)
+let goHomeTimer: ReturnType<typeof setTimeout> | null = null
 
 const handleGoHome = () => {
   leaving.value = true
-  setTimeout(() => {
+  if (goHomeTimer !== null) clearTimeout(goHomeTimer)
+  goHomeTimer = setTimeout(() => {
+    goHomeTimer = null
     clearError({ redirect: '/' })
   }, 400)
 }
+
+onUnmounted(() => {
+  if (goHomeTimer !== null) {
+    clearTimeout(goHomeTimer)
+    goHomeTimer = null
+  }
+})
 </script>
 
 <style scoped>
 .glitch {
   position: relative;
-  animation: glitch-skew 1s infinite linear alternate-reverse;
 }
 
 .glitch::before,
 .glitch::after {
-  content: attr(data-text);
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
+  content: none;
 }
 
-.glitch::before {
-  color: #ff0000;
-  z-index: -1;
-  animation: glitch-1 0.4s infinite linear alternate-reverse;
-}
+@media (prefers-reduced-motion: no-preference) {
+  .glitch {
+    animation: glitch-skew 1s infinite linear alternate-reverse;
+  }
 
-.glitch::after {
-  color: #0000ff;
-  z-index: -2;
-  animation: glitch-2 0.4s infinite linear alternate-reverse;
+  .glitch::before,
+  .glitch::after {
+    content: attr(data-text);
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .glitch::before {
+    color: #ff0000;
+    z-index: -1;
+    animation: glitch-1 0.4s infinite linear alternate-reverse;
+  }
+
+  .glitch::after {
+    color: #0000ff;
+    z-index: -2;
+    animation: glitch-2 0.4s infinite linear alternate-reverse;
+  }
 }
 
 @keyframes glitch-skew {

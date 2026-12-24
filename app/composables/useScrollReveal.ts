@@ -17,12 +17,19 @@ export const useScrollReveal = (selector = '[data-reveal]', options: { auto?: bo
     const { auto = true } = options
     let context: ReturnType<typeof gsap.context> | null = null
     let cleanup: (() => void) | null = null
+    let refreshTimer: number | null = null
+    let disposed = false
 
     // Elements already animated, so calling start() again after new content
     // renders only animates what is actually new.
     let revealed = new WeakSet<HTMLElement>()
 
     const stop = () => {
+        disposed = true
+        if (refreshTimer !== null) {
+            window.clearTimeout(refreshTimer)
+            refreshTimer = null
+        }
         cleanup?.()
         cleanup = null
         document.querySelectorAll('[data-reveal-active]').forEach((element) => {
@@ -34,6 +41,7 @@ export const useScrollReveal = (selector = '[data-reveal]', options: { auto?: bo
 
     const start = () => {
         if (typeof window === 'undefined') return
+        disposed = false
 
         // Respect the visitor's motion preference: leave everything as-is.
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -75,6 +83,8 @@ export const useScrollReveal = (selector = '[data-reveal]', options: { auto?: bo
 
         context ??= gsap.context(() => {})
 
+        const scroller = document.querySelector<HTMLElement>('#main-scroll') ?? undefined
+
         context.add(() => {
             groups.forEach((elements) => {
                 // `autoAlpha` also sets visibility, which is how an element the
@@ -107,6 +117,7 @@ export const useScrollReveal = (selector = '[data-reveal]', options: { auto?: bo
                     },
                     scrollTrigger: {
                         trigger: elements[0],
+                        scroller,
                         start: 'top 88%',
                         // Play once; re-animating on scroll back up is distracting.
                         once: true,
@@ -117,9 +128,15 @@ export const useScrollReveal = (selector = '[data-reveal]', options: { auto?: bo
 
         // Fonts and images can change document height after mount, so refresh
         // once the page has settled.
-        const refresh = () => ScrollTrigger.refresh()
+        const refresh = () => {
+            if (!disposed) ScrollTrigger.refresh()
+        }
         if (document.fonts?.ready) document.fonts.ready.then(refresh)
-        window.setTimeout(refresh, 300)
+        if (refreshTimer !== null) window.clearTimeout(refreshTimer)
+        refreshTimer = window.setTimeout(() => {
+            refreshTimer = null
+            refresh()
+        }, 300)
 
         cleanup = () => {
             context?.revert()

@@ -9,7 +9,8 @@
                 aria-modal="true"
                 :aria-label="alt || 'Photo preview'"
                 class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90"
-                @click="close">
+                @click="close"
+                @keydown="trapFocus">
                 <div ref="content" class="relative max-w-6xl max-h-full">
                     <!-- Close button -->
                     <button
@@ -61,9 +62,30 @@ const overlay = ref<HTMLElement | null>(null)
 const content = ref<HTMLElement | null>(null)
 const closeBtn = ref<HTMLButtonElement | null>(null)
 let previousFocus: HTMLElement | null = null
+let previousBodyOverflow: string | null = null
 // Killed before closing so a quick reopen cannot leave a half-faded overlay
 // in front of the page, and on unmount so nothing ticks after the page is gone.
 let tween: gsap.core.Tween | null = null
+
+const lockBodyScroll = () => {
+    if (previousBodyOverflow === null) {
+        previousBodyOverflow = document.body.style.overflow
+        document.body.style.overflow = 'hidden'
+    }
+}
+
+const unlockBodyScroll = () => {
+    if (previousBodyOverflow !== null) {
+        document.body.style.overflow = previousBodyOverflow
+        previousBodyOverflow = null
+    }
+}
+
+const trapFocus = (event: KeyboardEvent) => {
+    if (event.key !== 'Tab' || !closeBtn.value) return
+    event.preventDefault()
+    closeBtn.value.focus()
+}
 
 const close = () => {
     if (!props.open) return
@@ -89,8 +111,10 @@ const handleKeydown = (event: KeyboardEvent) => {
 }
 
 watch(() => props.open, (isOpen) => {
-    document.body.style.overflow = isOpen ? 'hidden' : ''
-    if (!isOpen) {
+    if (isOpen) {
+        lockBodyScroll()
+    } else {
+        unlockBodyScroll()
         previousFocus?.focus()
         previousFocus = null
     }
@@ -126,6 +150,6 @@ watch(() => props.open, async (isOpen) => {
 onUnmounted(() => {
     document.removeEventListener('keydown', handleKeydown)
     tween?.kill()
-    document.body.style.overflow = ''
+    unlockBodyScroll()
 })
 </script>

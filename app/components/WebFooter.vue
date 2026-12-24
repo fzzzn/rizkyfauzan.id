@@ -4,7 +4,7 @@
             <!-- Main footer content -->
             <div class="relative flex flex-col lg:flex-row gap-2.5 items-center">
                 <!-- Navigation links -->
-                <nav class="flex items-center gap-3">
+                <nav aria-label="Footer navigation" class="flex flex-wrap items-center justify-center gap-3">
                     <NuxtLink
 v-for="item in menuItems" :key="item.menu" :to="item.href"
                         :target="item.external ? '_blank' : undefined"
@@ -25,16 +25,6 @@ v-for="item in menuItems" :key="item.menu" :to="item.href"
                     &copy;{{ new Date().getFullYear() }}
                 </p>
             </div>
-
-            <!-- Source Code -->
-            <!-- <div class="flex justify-center">
-                <a
-href="https://github.com/fzzzn/rizkyfauzan.id" target="_blank" rel="noopener noreferrer"
-                    class="text-xs hover:text-black transition-colors duration-200 flex items-center gap-1.5">
-                    <Icon name="mdi:github" size="14" />
-                    <span>Source Code</span>
-                </a>
-            </div> -->
         </div>
     </footer>
 </template>
@@ -56,7 +46,7 @@ const menuItems: MenuItem[] = [
         href: "/resume",
     },
     {
-        menu: "Net",
+        menu: "Network Info",
         href: "/net",
     },
     {

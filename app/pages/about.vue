@@ -75,7 +75,7 @@ import { nowItems } from '~/data/resume'
 useAboutIntro()
 
 useSeoMeta({
-    title: 'About Me — Network Engineer',
+    title: 'About',
     description: 'About Rizky Fauzan Hanif — Network Engineer in Yogyakarta specializing in MikroTik, cloud engineering, and cybersecurity. MTCNA, MTCTCE & IPv6 Sage.',
     ogTitle: 'About Rizky Fauzan Hanif — Network Engineer',
     ogDescription: 'Passionate Network Engineer with expertise in Kubernetes, Docker, BGP, VPNs, firewalls, and network security. Based in Yogyakarta, Indonesia.',

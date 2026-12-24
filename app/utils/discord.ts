@@ -24,7 +24,10 @@ export const fetchDiscordStatus = async (
   userId: string,
 ): Promise<DiscordUser | null> => {
   try {
-    const response = await fetch(`https://api.lanyard.rest/v1/users/${userId}`);
+    const response = await fetch(`https://api.lanyard.rest/v1/users/${userId}`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
     const data: DiscordResponse = await response.json();
 
     if (data.success) {
@@ -90,7 +93,7 @@ export const formatActivity = (activity: DiscordActivity): string => {
   if (!activity) return '';
 
   const type = getActivityType(activity.type);
-  let text = `${type} ${activity.name}`;
+  let text = type ? `${type} ${activity.name}` : activity.name;
 
   if (activity.details) {
     text += ` - ${activity.details}`;

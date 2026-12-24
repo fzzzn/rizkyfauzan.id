@@ -1,5 +1,5 @@
 <template>
-    <div class="h-screen lg:py-6 lg:px-6 flex flex-col">
+    <div class="h-dvh lg:py-6 lg:px-6 flex flex-col">
         <a
             href="#main-content"
             class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[80] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-inverse-bg focus:text-inverse-fg focus:text-sm focus:font-semibold">
@@ -8,15 +8,12 @@
         <div class="flex-1 flex flex-col lg:rounded-xl lg:border lg:border-line lg:overflow-hidden relative">
             <navigation-bar />
             <main id="main-content" tabindex="-1" class="flex-1 lg:overflow-hidden relative focus:outline-none">
-                <div class="h-full overflow-y-auto relative">
+                <div id="main-scroll" class="h-full overflow-y-auto relative">
                     <slot />
                 </div>
             </main>
-            <!-- Footer hidden on mobile, shown on desktop -->
-            <web-footer class="hidden lg:block" />
+            <web-footer />
         </div>
-        <!-- Footer shown on mobile, hidden on desktop -->
-        <web-footer class="block lg:hidden" />
     </div>
 </template>
 
@@ -29,13 +26,12 @@ useHead({
 </script>
 
 <style>
-/* Global scrollbar hiding */
-* {
+#main-scroll {
     -ms-overflow-style: none;
     scrollbar-width: none;
 }
 
-*::-webkit-scrollbar {
+#main-scroll::-webkit-scrollbar {
     display: none;
 }
 </style>

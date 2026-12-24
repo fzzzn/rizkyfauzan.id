@@ -89,13 +89,11 @@ const navItems = [
 	},
 ]
 
-const { mode, cycle, init } = useColorMode()
+const { mode, cycle } = useColorMode()
 const commandPaletteOpen = useState<boolean>('command-palette-open', () => false)
 const openCommandPalette = () => {
 	commandPaletteOpen.value = true
 }
-
-onMounted(init)
 
 const icon = computed(() => {
 	if (mode.value === 'light') return 'heroicons:sun'

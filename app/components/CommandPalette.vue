@@ -21,11 +21,13 @@
             <!-- Command Palette Dialog -->
             <div
                 v-if="isOpen"
+                ref="dialogEl"
                 role="dialog"
                 aria-modal="true"
                 aria-label="Command palette"
                 class="print:hidden fixed inset-0 z-[60] flex items-start justify-center pt-[14vh] px-4 bg-black/60 backdrop-blur-xs"
-                @click="close">
+                @click="close"
+                @keydown="trapFocus">
                 <div
                     class="w-full max-w-lg bg-surface border border-border rounded-xl shadow-2xl overflow-hidden"
                     @click.stop>
@@ -116,11 +118,48 @@ const terminalOpen = useState<boolean>('ssh-terminal-open', () => false)
 const isOpen = useState<boolean>('command-palette-open', () => false)
 const query = ref('')
 const selectedIndex = ref(0)
+const dialogEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLInputElement | null>(null)
 const listEl = ref<HTMLUListElement | null>(null)
 const toastMessage = ref<string | null>(null)
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 let previousFocus: HTMLElement | null = null
+let previousBodyOverflow: string | null = null
+const FOCUSABLE_SELECTOR = 'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+
+const lockBodyScroll = () => {
+    if (previousBodyOverflow === null) {
+        previousBodyOverflow = document.body.style.overflow
+        document.body.style.overflow = 'hidden'
+    }
+}
+
+const unlockBodyScroll = () => {
+    if (previousBodyOverflow !== null) {
+        document.body.style.overflow = previousBodyOverflow
+        previousBodyOverflow = null
+    }
+}
+
+const trapFocus = (e: KeyboardEvent) => {
+    if (e.key !== 'Tab' || !dialogEl.value) return
+    const focusables = Array.from(dialogEl.value.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        .filter(el => el.offsetParent !== null)
+    if (!focusables.length) return
+    const first = focusables[0]!
+    const last = focusables[focusables.length - 1]!
+    const active = document.activeElement
+    if (e.shiftKey && active === first) {
+        e.preventDefault()
+        last.focus()
+    } else if (!e.shiftKey && active === last) {
+        e.preventDefault()
+        first.focus()
+    } else if (!dialogEl.value.contains(active)) {
+        e.preventDefault()
+        first.focus()
+    }
+}
 
 const showToast = (msg: string) => {
     toastMessage.value = msg
@@ -244,6 +283,7 @@ const open = () => {
 const close = () => {
     if (!isOpen.value) return
     isOpen.value = false
+    unlockBodyScroll()
     previousFocus?.focus()
     previousFocus = null
 }
@@ -273,7 +313,11 @@ watch(query, () => {
 })
 
 watch(isOpen, async (opened) => {
-    if (!opened) return
+    if (!opened) {
+        unlockBodyScroll()
+        return
+    }
+    lockBodyScroll()
     await nextTick()
     inputEl.value?.focus()
 })
@@ -294,6 +338,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+    unlockBodyScroll()
     document.removeEventListener('keydown', onKeydown)
     if (toastTimer) clearTimeout(toastTimer)
 })
