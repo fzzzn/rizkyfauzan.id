@@ -60,6 +60,17 @@ interface RipeAnnouncedPrefixes {
   prefixes?: Array<{ prefix?: string }>
 }
 
+interface RipeRisPrefixes {
+  prefix_counts?: {
+    v4?: { originating?: number }
+    v6?: { originating?: number }
+  }
+  prefixes?: {
+    v4?: { originating?: string[] }
+    v6?: { originating?: string[] }
+  }
+}
+
 interface RipeAsnNeighbours {
   neighbour_counts?: {
     left?: number
@@ -224,7 +235,7 @@ function normalizeRecords(rawRecords: Array<Array<{ key?: string; value?: string
     .filter(group => group.length > 0)
 }
 
-async function fetchRipeStat<T>(endpoint: string, params: Record<string, string>, timeoutMs = 6000): Promise<T | null> {
+async function fetchRipeStat<T>(endpoint: string, params: Record<string, string>, timeoutMs = 12000): Promise<T | null> {
   const url = new URL(`https://stat.ripe.net/data/${endpoint}/data.json`)
   url.searchParams.set('sourceapp', 'rizkyfauzan.id')
   for (const [k, v] of Object.entries(params)) {
@@ -338,19 +349,23 @@ async function fetchPeeringDbNames(asnNumbers: number[], maxCount = 45): Promise
 
 async function lookupAsn(asnNumber: number, rawQuery: string): Promise<BgpAsnResult> {
   const asnResource = `AS${asnNumber}`
+  const asnDigits = String(asnNumber)
+  const warnings: string[] = []
+
+  // Keep initial RIPEstat fan-out tight and give slow cache-miss endpoints 12s.
   const [overview, announced, neighboursData, abuseData, peeringDb] = await Promise.all([
-    fetchRipeStat<RipeAsOverview>('as-overview', { resource: asnResource }).catch(() => null),
-    fetchRipeStat<RipeAnnouncedPrefixes>('announced-prefixes', { resource: asnResource }).catch(() => null),
-    fetchRipeStat<RipeAsnNeighbours>('asn-neighbours', { resource: asnResource }).catch(() => null),
-    fetchRipeStat<RipeAbuseContact>('abuse-contact-finder', { resource: asnResource }).catch(() => null),
+    fetchRipeStat<RipeAsOverview>('as-overview', { resource: asnDigits }, 10000).catch(() => null),
+    fetchRipeStat<RipeAnnouncedPrefixes>('announced-prefixes', { resource: asnDigits }, 12000).catch(() => null),
+    fetchRipeStat<RipeAsnNeighbours>('asn-neighbours', { resource: asnDigits }, 12000).catch(() => null),
+    fetchRipeStat<RipeAbuseContact>('abuse-contact-finder', { resource: asnDigits }, 10000).catch(() => null),
     fetchPeeringDbNetwork(asnNumber),
   ])
 
-  if (!overview && !announced && !neighboursData) {
+  if (!overview && !announced && !neighboursData && !peeringDb) {
     throw createError({ statusCode: 502, statusMessage: 'RIPEstat BGP lookup failed.' })
   }
 
-  const allPrefixes = (announced?.prefixes || [])
+  let allPrefixes = (announced?.prefixes || [])
     .map(entry => entry.prefix?.trim())
     .filter((p): p is string => Boolean(p))
     .map(prefix => ({
@@ -358,8 +373,44 @@ async function lookupAsn(asnNumber: number, rawQuery: string): Promise<BgpAsnRes
       family: (prefix.includes(':') ? 'IPv6' : 'IPv4') as 'IPv4' | 'IPv6',
     }))
 
-  const ipv4Count = allPrefixes.filter(p => p.family === 'IPv4').length
-  const ipv6Count = allPrefixes.length - ipv4Count
+  let ipv4Count = allPrefixes.filter(p => p.family === 'IPv4').length
+  let ipv6Count = allPrefixes.length - ipv4Count
+  let totalPrefixes = allPrefixes.length
+  let prefixesLoaded = announced !== null
+  let prefixesSource: 'announced-prefixes' | 'ris-prefixes' | null = announced !== null ? 'announced-prefixes' : null
+
+  // If announced-prefixes timed out OR returned empty for an announced ASN, fall back to ris-prefixes.
+  const shouldFallbackPrefixes = (!announced || allPrefixes.length === 0) && (overview?.announced !== false)
+  if (shouldFallbackPrefixes) {
+    const risData = await fetchRipeStat<RipeRisPrefixes>('ris-prefixes', {
+      resource: asnDigits,
+      list_prefixes: 'true',
+      types: 'o',
+      af: 'v4,v6',
+    }, 12000).catch(() => null)
+
+    if (risData) {
+      const v4List = (risData.prefixes?.v4?.originating || []).map(p => ({ prefix: p.trim(), family: 'IPv4' as const })).filter(p => Boolean(p.prefix))
+      const v6List = (risData.prefixes?.v6?.originating || []).map(p => ({ prefix: p.trim(), family: 'IPv6' as const })).filter(p => Boolean(p.prefix))
+      if (v4List.length > 0 || v6List.length > 0 || !announced) {
+        allPrefixes = [...v4List, ...v6List]
+        ipv4Count = risData.prefix_counts?.v4?.originating ?? v4List.length
+        ipv6Count = risData.prefix_counts?.v6?.originating ?? v6List.length
+        totalPrefixes = ipv4Count + ipv6Count
+        prefixesLoaded = true
+        prefixesSource = 'ris-prefixes'
+      }
+    }
+  }
+
+  if (!prefixesLoaded) {
+    warnings.push('Announced prefix list could not be loaded from RIPEstat right now.')
+  }
+
+  const neighboursLoaded = neighboursData !== null
+  if (!neighboursLoaded) {
+    warnings.push('AS neighbour data could not be loaded from RIPEstat right now.')
+  }
 
   const rawNeighbours = Array.isArray(neighboursData?.neighbours) ? neighboursData.neighbours : []
   const byType = (type: 'left' | 'right' | 'uncertain', cap: number) =>
@@ -394,7 +445,7 @@ async function lookupAsn(asnNumber: number, rawQuery: string): Promise<BgpAsnRes
     asn: asnResource,
     asnNumber,
     holder: overview?.holder?.trim() || peeringDb?.name || null,
-    announced: Boolean(overview?.announced || allPrefixes.length > 0),
+    announced: Boolean(overview?.announced || totalPrefixes > 0),
     rirBlock: overview?.block?.resource
       ? {
           resource: overview.block.resource,
@@ -402,11 +453,14 @@ async function lookupAsn(asnNumber: number, rawQuery: string): Promise<BgpAsnRes
           desc: overview.block.desc?.trim() || null,
         }
       : null,
-    totalPrefixes: allPrefixes.length,
+    totalPrefixes,
     ipv4Count,
     ipv6Count,
+    prefixesLoaded,
+    prefixesSource,
     prefixes: allPrefixes.slice(0, MAX_PREFIX_LIST),
-    truncated: allPrefixes.length > MAX_PREFIX_LIST,
+    truncated: totalPrefixes > Math.min(allPrefixes.length, MAX_PREFIX_LIST),
+    neighboursLoaded,
     neighbourCounts: neighboursData?.neighbour_counts
       ? {
           left: neighboursData.neighbour_counts.left ?? leftRaw.length,
@@ -422,6 +476,7 @@ async function lookupAsn(asnNumber: number, rawQuery: string): Promise<BgpAsnRes
     },
     abuseContacts: Array.isArray(abuseData?.abuse_contacts) ? abuseData.abuse_contacts.filter(Boolean) : [],
     authoritativeRir: abuseData?.authoritative_rir?.trim().toUpperCase() || null,
+    warnings,
     peeringDb,
   }
 }

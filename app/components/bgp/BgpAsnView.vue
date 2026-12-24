@@ -68,29 +68,45 @@
             <dl class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-2 border-t border-border text-xs font-mono">
                 <div class="p-2.5 rounded-lg border border-border bg-surface">
                     <dt class="text-muted uppercase">Prefixes</dt>
-                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.totalPrefixes }}</dd>
+                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.prefixesLoaded ? data.totalPrefixes : '—' }}</dd>
                 </div>
                 <div class="p-2.5 rounded-lg border border-border bg-surface">
                     <dt class="text-muted uppercase">IPv4</dt>
-                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.ipv4Count }}</dd>
+                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.prefixesLoaded ? data.ipv4Count : '—' }}</dd>
                 </div>
                 <div class="p-2.5 rounded-lg border border-border bg-surface">
                     <dt class="text-muted uppercase">IPv6</dt>
-                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.ipv6Count }}</dd>
+                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.prefixesLoaded ? data.ipv6Count : '—' }}</dd>
                 </div>
                 <div class="p-2.5 rounded-lg border border-border bg-surface">
                     <dt class="text-muted uppercase">Left / Up</dt>
-                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.neighbourCounts?.left ?? data.neighbours.left.length }}</dd>
+                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.neighboursLoaded ? (data.neighbourCounts?.left ?? data.neighbours.left.length) : '—' }}</dd>
                 </div>
                 <div class="p-2.5 rounded-lg border border-border bg-surface">
                     <dt class="text-muted uppercase">Right / Down</dt>
-                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.neighbourCounts?.right ?? data.neighbours.right.length }}</dd>
+                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.neighboursLoaded ? (data.neighbourCounts?.right ?? data.neighbours.right.length) : '—' }}</dd>
                 </div>
                 <div class="p-2.5 rounded-lg border border-border bg-surface">
                     <dt class="text-muted uppercase">IXPs</dt>
-                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.peeringDb?.totalIxpCount ?? '-' }}</dd>
+                    <dd class="mt-0.5 text-sm font-bold text-fg tabular-nums">{{ data.peeringDb?.totalIxpCount ?? '—' }}</dd>
                 </div>
             </dl>
+        </div>
+
+        <!-- Partial upstream warning -->
+        <div
+            v-if="data.warnings?.length"
+            role="status"
+            class="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-start justify-between gap-2">
+            <ul class="space-y-0.5">
+                <li v-for="w in data.warnings" :key="w">{{ w }}</li>
+            </ul>
+            <button
+                type="button"
+                class="font-mono font-semibold underline underline-offset-2 cursor-pointer shrink-0"
+                @click="$emit('retry')">
+                Retry
+            </button>
         </div>
 
         <!-- Sub-tabs -->
@@ -121,7 +137,7 @@
                     <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs">
                         <div>
                             <dt class="text-muted font-mono uppercase">RIR Block</dt>
-                            <dd class="font-mono text-fg mt-0.5 break-all">
+                            <dd class="font-mono text-fg mt-0.5 break-words">
                                 {{ data.rirBlock ? `${data.rirBlock.resource}${data.rirBlock.name ? ` (${data.rirBlock.name})` : ''}` : 'Unavailable' }}
                             </dd>
                         </div>
@@ -237,7 +253,12 @@
 
         <!-- Connectivity Graph Tab -->
         <div v-else-if="activeTab === 'connectivity'" class="space-y-4">
+            <div v-if="!data.neighboursLoaded" class="p-4 rounded-lg border border-border bg-bg/40 text-sm text-muted flex flex-wrap items-center justify-between gap-2">
+                <span>AS neighbour data did not load from RIPEstat.</span>
+                <button type="button" class="text-xs font-mono font-semibold text-fg underline underline-offset-2 cursor-pointer" @click="$emit('retry')">Retry</button>
+            </div>
             <BgpConnectivityGraph
+                v-else
                 mode="asn"
                 :resource="data.asn"
                 :asn-data="data"
@@ -246,6 +267,11 @@
 
         <!-- Prefixes Tab -->
         <div v-else-if="activeTab === 'prefixes'" class="space-y-3">
+            <div v-if="!data.prefixesLoaded" class="p-4 rounded-lg border border-border bg-bg/40 text-sm text-muted flex flex-wrap items-center justify-between gap-2">
+                <span>Announced prefixes timed out or failed on RIPEstat. Try Retry or check the IRR Consistency tab.</span>
+                <button type="button" class="text-xs font-mono font-semibold text-fg underline underline-offset-2 cursor-pointer" @click="$emit('retry')">Retry</button>
+            </div>
+            <template v-else>
             <div class="flex flex-col sm:flex-row gap-2">
                 <label for="bgp-prefix-filter" class="sr-only">Filter prefixes</label>
                 <input
@@ -274,7 +300,9 @@
 
             <p class="text-xs font-mono text-muted">
                 Showing {{ filteredPrefixes.length }} of {{ data.prefixes.length }} loaded prefixes
-                <span v-if="data.truncated"> ({{ data.totalPrefixes }} total announced)</span>. Click any prefix to inspect routes & RPKI.
+                <span v-if="data.truncated"> ({{ data.totalPrefixes }} total announced)</span>
+                <span v-if="data.prefixesSource === 'ris-prefixes'"> · via ris-prefixes fallback</span>.
+                Click any prefix to inspect routes & RPKI.
             </p>
 
             <div v-if="filteredPrefixes.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
@@ -289,6 +317,7 @@
                 </button>
             </div>
             <p v-else class="text-sm text-muted">No prefixes match your filter.</p>
+            </template>
         </div>
 
         <!-- IXPs & Peering Tab -->
@@ -487,6 +516,7 @@ const props = defineProps<{
 defineEmits<{
     select: [query: string]
     copyJson: []
+    retry: []
 }>()
 
 const activeTab = ref<AsnTab>('overview')
@@ -508,7 +538,7 @@ const bgpToolsUrl = computed(() => buildBgpToolsExternalUrl(props.data))
 const subTabs = computed<Array<{ id: AsnTab; label: string }>>(() => [
     { id: 'overview', label: 'Overview' },
     { id: 'connectivity', label: 'Connectivity' },
-    { id: 'prefixes', label: `Prefixes (${props.data.totalPrefixes})` },
+    { id: 'prefixes', label: `Prefixes (${props.data.prefixesLoaded ? props.data.totalPrefixes : '—'})` },
     { id: 'peering', label: `IXPs (${props.data.peeringDb?.totalIxpCount ?? 0})` },
     { id: 'consistency', label: 'IRR Consistency' },
     { id: 'whois', label: 'WHOIS' },

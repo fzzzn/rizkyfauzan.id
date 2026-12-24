@@ -42,6 +42,8 @@ export interface BgpGraphCluster {
 
 export interface BgpGraphOptions {
   collapseIxRs?: boolean
+  stopAtTier1?: boolean
+  hideDeadEndPeers?: boolean
   minEdgeWeight?: number
   maxNodes?: number
   scaleEdgesByWeight?: boolean
@@ -89,9 +91,9 @@ export const IX_RS_ASNS: Record<number, string> = {
   55518: 'SGIX',
 }
 
-const NODE_W = 104
+const NODE_W = 118
 const NODE_H = 38
-const IX_NODE_W = 136
+const IX_NODE_W = 140
 const COL_GAP = 54
 const ROW_GAP = 14
 const CLUSTER_PAD_X = 12
@@ -101,7 +103,7 @@ const CANVAS_PAD_X = 28
 const CANVAS_PAD_TOP = 46
 const CANVAS_PAD_BOTTOM = 28
 
-const LEGAL_SUFFIX_RE = /\b(incorporated|inc|llc|ltd|limited|corp|corporation|pty|pte|co|gmbh|ag|nv|bv|sa|plc|sarl|s\.r\.l\.?|tbk|pt|cv|communications|telecom|telecommunications|networks|network|holdings|group|international|global|parent|enterprise|technologies|solutions|services|internet|systems)\b\.?,?/gi
+const LEGAL_SUFFIX_RE = /\b(incorporated|inc|llc|ltd|limited|corp|corporation|pty|pte|co|gmbh|ag|nv|bv|sa|plc|sarl|s\.r\.l\.?|tbk|pt|cv|communications|telecom|telecommunications|networks|network|holdings|group|international|global|parent|enterprise|technologies|solutions|services|systems)\b\.?,?/gi
 
 export function shortenOrgLabel(rawName: string | null | undefined, asnNumber: number | null): string {
   if (asnNumber !== null) {
@@ -115,7 +117,7 @@ export function shortenOrgLabel(rawName: string | null | undefined, asnNumber: n
     .replace(/^[,\s.-]+|[,\s.-]+$/g, '')
     .trim()
   const base = cleaned || rawName.trim()
-  return base.length > 14 ? `${base.slice(0, 13).trimEnd()}…` : base
+  return base.length > 16 ? `${base.slice(0, 15).trimEnd()}…` : base
 }
 
 function getNodeKind(asnNumber: number | null, originSet: Set<string>, id: string): BgpGraphNodeKind {
@@ -173,19 +175,48 @@ function computeLayout(input: RawGraphInput): BgpGraphLayout {
   const keptIds = new Set(ranked.slice(0, Math.max(options.maxNodes, originIds.size)))
   const truncatedNodes = Math.max(0, ranked.length - keptIds.size)
 
-  const activeEdges = filteredEdges.filter(e => keptIds.has(e.from) && keptIds.has(e.to))
+  let activeEdges = filteredEdges.filter(e => keptIds.has(e.from) && keptIds.has(e.to))
 
-  // Build adjacency for layering.
-  const outgoing = new Map<string, string[]>()
-  const incoming = new Map<string, string[]>()
-  keptIds.forEach((id) => {
-    outgoing.set(id, [])
-    incoming.set(id, [])
-  })
-  for (const edge of activeEdges) {
-    outgoing.get(edge.from)!.push(edge.to)
-    incoming.get(edge.to)!.push(edge.from)
+  // Build adjacency and prune non-origin nodes unreachable from origins so no
+  // disconnected collector peers float orphaned in column 1 after maxNodes pruning.
+  const buildAdj = (edges: typeof activeEdges) => {
+    const out = new Map<string, string[]>()
+    const inc = new Map<string, string[]>()
+    for (const edge of edges) {
+      const oList = out.get(edge.from) || []
+      oList.push(edge.to)
+      out.set(edge.from, oList)
+      const iList = inc.get(edge.to) || []
+      iList.push(edge.from)
+      inc.set(edge.to, iList)
+    }
+    return { out, inc }
   }
+
+  const initialAdj = buildAdj(activeEdges)
+  const reachable = new Set<string>()
+  const reachQueue: string[] = []
+  originIds.forEach((id) => {
+    if (keptIds.has(id)) {
+      reachable.add(id)
+      reachQueue.push(id)
+    }
+  })
+  while (reachQueue.length) {
+    const cur = reachQueue.shift()!
+    for (const nxt of initialAdj.out.get(cur) || []) {
+      if (!reachable.has(nxt)) {
+        reachable.add(nxt)
+        reachQueue.push(nxt)
+      }
+    }
+  }
+  keptIds.forEach((id) => {
+    if (!reachable.has(id)) keptIds.delete(id)
+  })
+  activeEdges = activeEdges.filter(e => keptIds.has(e.from) && keptIds.has(e.to))
+
+  const { out: outgoing, inc: incoming } = buildAdj(activeEdges)
 
   const kindOf = (id: string): BgpGraphNodeKind => {
     const num = id.startsWith('AS') ? Number(id.slice(2)) : null
@@ -482,6 +513,8 @@ export function buildPrefixGraph(
 ): BgpGraphLayout {
   const options: Required<BgpGraphOptions> = {
     collapseIxRs: userOptions.collapseIxRs ?? true,
+    stopAtTier1: userOptions.stopAtTier1 ?? true,
+    hideDeadEndPeers: userOptions.hideDeadEndPeers ?? true,
     minEdgeWeight: userOptions.minEdgeWeight ?? 1,
     maxNodes: userOptions.maxNodes ?? 35,
     scaleEdgesByWeight: userOptions.scaleEdgesByWeight ?? true,
@@ -492,8 +525,21 @@ export function buildPrefixGraph(
   const nodeCounts = new Map<string, number>()
   const edgeCounts = new Map<string, number>()
 
+  const isTier1Id = (id: string) => {
+    if (!id.startsWith('AS')) return false
+    return Boolean(TIER1_ASNS[Number(id.slice(2))])
+  }
+  const isIxId = (id: string) => {
+    if (id === 'IX_RS') return true
+    if (!id.startsWith('AS')) return false
+    return Boolean(IX_RS_ASNS[Number(id.slice(2))])
+  }
+
+  // First normalize & reverse all paths: Origin -> ... -> Upstream -> Tier 1 / IX.
+  const normalizedPaths: Array<{ path: string[]; reachesCore: boolean }> = []
+  let anyReachesCore = false
+
   for (const route of routes) {
-    // Strip prepending and non-numeric AS-set tokens, then reverse to Origin -> Upstream -> Tier 1.
     const deduped: string[] = []
     for (const token of route.asPath) {
       if (!/^\d+$/.test(token)) continue
@@ -506,14 +552,46 @@ export function buildPrefixGraph(
     if (!deduped.length) continue
 
     const reversed = deduped.reverse()
-    originIds.add(reversed[0]!)
-    for (const id of reversed) {
+    let trimmed = reversed
+    let reachesCore = reversed.some(id => isTier1Id(id) || isIxId(id))
+
+    if (options.stopAtTier1) {
+      // Stop right after entering Tier 1 (allowing at most 1 Tier-1 -> Tier-1 hop) or IX RS,
+      // matching bgp.tools so distant eyeballs behind Tier 1s do not clutter the graph.
+      const cut: string[] = []
+      let tier1Hops = 0
+      for (const id of reversed) {
+        cut.push(id)
+        if (isIxId(id)) break
+        if (isTier1Id(id)) {
+          tier1Hops++
+          if (tier1Hops >= 2) break
+        } else if (tier1Hops >= 1) {
+          // Left a Tier 1 into a non-Tier-1 collector peer; drop that trailing peer.
+          cut.pop()
+          break
+        }
+      }
+      trimmed = cut
+      reachesCore = trimmed.some(id => isTier1Id(id) || isIxId(id))
+    }
+
+    if (reachesCore) anyReachesCore = true
+    if (trimmed.length) normalizedPaths.push({ path: trimmed, reachesCore })
+  }
+
+  for (const entry of normalizedPaths) {
+    // Only filter out non-core leaf peers when at least one path reaches Tier 1 / IX RS.
+    if (options.hideDeadEndPeers && anyReachesCore && !entry.reachesCore) continue
+    const path = entry.path
+    originIds.add(path[0]!)
+    for (const id of path) {
       nodeIds.add(id)
       nodeCounts.set(id, (nodeCounts.get(id) ?? 0) + 1)
     }
-    for (let i = 0; i < reversed.length - 1; i++) {
-      const from = reversed[i]!
-      const to = reversed[i + 1]!
+    for (let i = 0; i < path.length - 1; i++) {
+      const from = path[i]!
+      const to = path[i + 1]!
       if (from === to) continue
       const key = `${from}->${to}`
       edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + 1)
@@ -537,6 +615,8 @@ export function buildAsnGraph(
 ): BgpGraphLayout {
   const options: Required<BgpGraphOptions> = {
     collapseIxRs: userOptions.collapseIxRs ?? true,
+    stopAtTier1: userOptions.stopAtTier1 ?? false,
+    hideDeadEndPeers: userOptions.hideDeadEndPeers ?? false,
     minEdgeWeight: userOptions.minEdgeWeight ?? 1,
     maxNodes: userOptions.maxNodes ?? 35,
     scaleEdgesByWeight: userOptions.scaleEdgesByWeight ?? true,

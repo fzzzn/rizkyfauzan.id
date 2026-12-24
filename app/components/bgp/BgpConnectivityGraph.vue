@@ -152,14 +152,25 @@
                 <span v-if="layout.truncatedNodes > 0"> ({{ layout.truncatedNodes }} hidden by Max Nodes)</span>
                 · Hover to trace paths, click any AS box to inspect.
             </span>
-            <button
-                v-if="layout.nodes.length"
-                type="button"
-                class="px-2.5 py-1 min-h-[44px] sm:min-h-0 rounded border border-border bg-bg/60 hover:bg-fg/5 text-fg cursor-pointer transition-colors"
-                @click="downloadSvg">
-                Download SVG
-            </button>
+            <div v-if="layout.nodes.length" class="flex flex-wrap items-center gap-2">
+                <button
+                    type="button"
+                    class="px-2.5 py-1 min-h-[44px] sm:min-h-0 rounded border border-border bg-bg/60 hover:bg-fg/5 text-fg cursor-pointer transition-colors"
+                    @click="downloadSvg">
+                    Download SVG
+                </button>
+                <button
+                    type="button"
+                    :disabled="exportingPng"
+                    class="px-2.5 py-1 min-h-[44px] sm:min-h-0 rounded border border-border bg-inverse-bg text-inverse-fg hover:opacity-80 cursor-pointer transition-opacity disabled:opacity-50"
+                    @click="downloadPng">
+                    {{ exportingPng ? 'Exporting...' : 'Download PNG' }}
+                </button>
+            </div>
         </div>
+        <p v-if="exportError" role="alert" class="text-xs text-red-700 dark:text-red-400">
+            {{ exportError }}
+        </p>
 
         <!-- Chart Display Options (matching bgp.tools) -->
         <details class="border border-border rounded-lg bg-bg/40">
@@ -174,6 +185,14 @@
                 <label class="flex items-center gap-2 cursor-pointer text-fg">
                     <input v-model="collapseIxRs" type="checkbox" class="rounded border-border cursor-pointer">
                     <span>Collapse IX Route Servers</span>
+                </label>
+                <label v-if="mode === 'prefix'" class="flex items-center gap-2 cursor-pointer text-fg">
+                    <input v-model="stopAtTier1" type="checkbox" class="rounded border-border cursor-pointer">
+                    <span>Stop paths at Tier 1 / IX</span>
+                </label>
+                <label v-if="mode === 'prefix'" class="flex items-center gap-2 cursor-pointer text-fg">
+                    <input v-model="hideDeadEndPeers" type="checkbox" class="rounded border-border cursor-pointer">
+                    <span>Hide non-Tier 1 collector leaves</span>
                 </label>
                 <label class="flex items-center gap-2 cursor-pointer text-fg">
                     <input v-model="scaleEdgesByWeight" type="checkbox" class="rounded border-border cursor-pointer">
@@ -238,13 +257,19 @@ const hoveredId = ref<string | null>(null)
 
 const showTier1Shading = ref(true)
 const collapseIxRs = ref(true)
+const stopAtTier1 = ref(true)
+const hideDeadEndPeers = ref(true)
 const scaleEdgesByWeight = ref(true)
 const showEdgeCounts = ref(false)
 const minEdgeWeight = ref(1)
 const maxNodes = ref(35)
+const exportingPng = ref(false)
+const exportError = ref('')
 
 const options = computed<BgpGraphOptions>(() => ({
     collapseIxRs: collapseIxRs.value,
+    stopAtTier1: stopAtTier1.value,
+    hideDeadEndPeers: hideDeadEndPeers.value,
     minEdgeWeight: minEdgeWeight.value,
     maxNodes: maxNodes.value,
     scaleEdgesByWeight: scaleEdgesByWeight.value,
@@ -279,15 +304,18 @@ const isEdgeHighlighted = (edge: BgpGraphEdge) =>
 const isNodeHighlighted = (id: string) =>
     connectedIds.value.has(id)
 
-const downloadSvg = () => {
-    if (!svgEl.value) return
+const buildStandaloneSvg = (): { markup: string; bgColor: string } | null => {
+    if (!svgEl.value) return null
     const clone = svgEl.value.cloneNode(true) as SVGSVGElement
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    clone.setAttribute('width', String(layout.value.width))
+    clone.setAttribute('height', String(layout.value.height))
     const cs = getComputedStyle(svgEl.value)
     const v = (name: string) => cs.getPropertyValue(name).trim()
+    const bgColor = v('--g-bg') || '#ffffff'
     const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style')
     styleEl.textContent = [
-        `.bgp-canvas-bg{fill:${v('--g-bg')}}`,
+        `.bgp-canvas-bg{fill:${bgColor}}`,
         `.bgp-title{fill:${v('--g-title')};font:600 13px ui-serif,Georgia,serif}`,
         `.bgp-cluster-origins{fill:${v('--g-cluster-origins')}}`,
         `.bgp-cluster-tier1{fill:${v('--g-cluster-tier1')}}`,
@@ -307,14 +335,69 @@ const downloadSvg = () => {
     ].join('')
     clone.insertBefore(styleEl, clone.firstChild)
     const serializer = new XMLSerializer()
-    const raw = serializer.serializeToString(clone)
-    const blob = new Blob([raw], { type: 'image/svg+xml;charset=utf-8' })
+    return { markup: serializer.serializeToString(clone), bgColor }
+}
+
+const downloadFilename = (ext: 'svg' | 'png') =>
+    `bgp-graph-${props.resource.replace(/[^a-z0-9.:-]+/gi, '_')}.${ext}`
+
+const downloadSvg = () => {
+    exportError.value = ''
+    const built = buildStandaloneSvg()
+    if (!built) return
+    const blob = new Blob([built.markup], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `bgp-graph-${props.resource.replace(/[^a-z0-9.:-]+/gi, '_')}.svg`
+    link.download = downloadFilename('svg')
     link.click()
     URL.revokeObjectURL(url)
+}
+
+const downloadPng = async () => {
+    if (exportingPng.value) return
+    exportError.value = ''
+    const built = buildStandaloneSvg()
+    if (!built) return
+
+    exportingPng.value = true
+    const svgUrl = URL.createObjectURL(new Blob([built.markup], { type: 'image/svg+xml;charset=utf-8' }))
+    try {
+        const img = new Image()
+        img.decoding = 'async'
+        await new Promise<void>((resolve, reject) => {
+            img.onload = () => resolve()
+            img.onerror = () => reject(new Error('Could not rasterize SVG.'))
+            img.src = svgUrl
+        })
+
+        const scale = 2
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.ceil(layout.value.width * scale)
+        canvas.height = Math.ceil(layout.value.height * scale)
+        const ctx = canvas.getContext('2d')
+        if (!ctx) throw new Error('Canvas 2D context unavailable.')
+
+        ctx.fillStyle = built.bgColor
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.scale(scale, scale)
+        ctx.drawImage(img, 0, 0, layout.value.width, layout.value.height)
+
+        const pngBlob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+        if (!pngBlob) throw new Error('PNG encoding failed.')
+
+        const pngUrl = URL.createObjectURL(pngBlob)
+        const link = document.createElement('a')
+        link.href = pngUrl
+        link.download = downloadFilename('png')
+        link.click()
+        URL.revokeObjectURL(pngUrl)
+    } catch {
+        exportError.value = 'Could not export PNG in this browser. Try Download SVG instead.'
+    } finally {
+        URL.revokeObjectURL(svgUrl)
+        exportingPng.value = false
+    }
 }
 </script>
 

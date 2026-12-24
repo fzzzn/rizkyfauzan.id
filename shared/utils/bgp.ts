@@ -106,8 +106,11 @@ export interface BgpAsnResult {
   totalPrefixes: number
   ipv4Count: number
   ipv6Count: number
+  prefixesLoaded: boolean
+  prefixesSource: 'announced-prefixes' | 'ris-prefixes' | null
   prefixes: Array<{ prefix: string; family: 'IPv4' | 'IPv6' }>
   truncated: boolean
+  neighboursLoaded: boolean
   neighbourCounts: {
     left: number
     right: number
@@ -121,6 +124,7 @@ export interface BgpAsnResult {
   }
   abuseContacts: string[]
   authoritativeRir: string | null
+  warnings: string[]
   peeringDb: BgpPeeringDbInfo | null
 }
 

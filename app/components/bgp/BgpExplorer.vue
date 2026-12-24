@@ -81,7 +81,8 @@
             :latency-ms="latencyMs"
             :copied-json="copiedJson"
             @select="selectQuery"
-            @copy-json="copyJson" />
+            @copy-json="copyJson"
+            @retry="selectQuery(activeQuery)" />
 
         <!-- Prefix / IP View -->
         <BgpPrefixView

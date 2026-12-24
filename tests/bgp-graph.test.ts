@@ -12,7 +12,8 @@ describe('app/utils/bgp-graph', () => {
     assert.equal(shortenOrgLabel('Level 3 Parent, LLC', 3356), 'Lumen')
     assert.equal(shortenOrgLabel('NTT America, Inc.', 2914), 'NTT')
     assert.equal(shortenOrgLabel('DE-CIX Management GmbH', 6695), 'DE-CIX')
-    assert.equal(shortenOrgLabel('PT Mora Telematika Indonesia Tbk', 23947), 'Mora Telemati…')
+    assert.equal(shortenOrgLabel('PT Mora Telematika Indonesia Tbk', 23947), 'Mora Telematika…')
+    assert.equal(shortenOrgLabel('Internet Initiative Japan', 2497), 'Internet Initia…')
     assert.equal(shortenOrgLabel('MyRepublic', 63859), 'MyRepublic')
     assert.equal(shortenOrgLabel('', 63859), '')
   })
@@ -138,8 +139,11 @@ describe('app/utils/bgp-graph', () => {
       totalPrefixes: 10,
       ipv4Count: 8,
       ipv6Count: 2,
+      prefixesLoaded: true,
+      prefixesSource: 'announced-prefixes',
       prefixes: [],
       truncated: false,
+      neighboursLoaded: true,
       neighbourCounts: { left: 2, right: 1, uncertain: 0, unique: 3 },
       neighbours: {
         left: [
@@ -153,6 +157,7 @@ describe('app/utils/bgp-graph', () => {
       },
       abuseContacts: [],
       authoritativeRir: 'IDNIC',
+      warnings: [],
       peeringDb: null,
     } as BgpAsnResult
 
@@ -163,5 +168,69 @@ describe('app/utils/bgp-graph', () => {
     assert.equal(byId.get('AS174')?.kind, 'tier1')
     assert.ok(byId.get('AS63859')!.column < byId.get('AS23947')!.column)
     assert.ok(byId.get('AS23947')!.column < byId.get('AS174')!.column)
+  })
+
+  it('trims paths beyond Tier 1, hides dead-end collector peers, and drops orphans', () => {
+    const routes: BgpLookingGlassRoute[] = [
+      {
+        rrc: 'RRC00',
+        location: 'AMS',
+        peer: '198.51.100.1',
+        asnOrigin: 'AS141968',
+        asPath: ['271253', '174', '199524', '141968'],
+        communities: [],
+        largeCommunities: [],
+        origin: 'IGP',
+        nextHop: '198.51.100.1',
+        prefix: '103.0.0.0/24',
+        lastUpdated: null,
+      },
+      {
+        rrc: 'RRC01',
+        location: 'TYO',
+        peer: '198.51.100.2',
+        asnOrigin: 'AS141968',
+        asPath: ['2497', '199524', '141968'],
+        communities: [],
+        largeCommunities: [],
+        origin: 'IGP',
+        nextHop: '198.51.100.2',
+        prefix: '103.0.0.0/24',
+        lastUpdated: null,
+      },
+    ]
+
+    const clean = buildPrefixGraph('103.0.0.0/24', routes, {}, { stopAtTier1: true, hideDeadEndPeers: true })
+    assert.equal(clean.nodes.some(n => n.id === 'AS271253'), false)
+    assert.equal(clean.nodes.some(n => n.id === 'AS2497'), false)
+    assert.equal(clean.nodes.some(n => n.id === 'AS174'), true)
+
+    const raw = buildPrefixGraph('103.0.0.0/24', routes, {}, { stopAtTier1: false, hideDeadEndPeers: false })
+    assert.equal(raw.nodes.some(n => n.id === 'AS271253'), true)
+    assert.equal(raw.nodes.some(n => n.id === 'AS2497'), true)
+
+    // When maxNodes prunes AS199524, AS2497 becomes unreachable and must NOT float orphaned in col 1.
+    const pruned = buildPrefixGraph(
+      '103.0.0.0/24',
+      [
+        {
+          rrc: 'RRC00',
+          location: 'TYO',
+          peer: '198.51.100.3',
+          asnOrigin: 'AS141968',
+          asPath: ['174', '2497', '199524', '141968'],
+          communities: [],
+          largeCommunities: [],
+          origin: 'IGP',
+          nextHop: '198.51.100.3',
+          prefix: '103.0.0.0/24',
+          lastUpdated: null,
+        },
+      ],
+      {},
+      { stopAtTier1: false, hideDeadEndPeers: false, maxNodes: 2 },
+    )
+    assert.equal(pruned.nodes.some(n => n.id === 'AS174'), false)
+    assert.deepEqual(pruned.nodes.map(n => n.id), ['AS141968'])
   })
 })
