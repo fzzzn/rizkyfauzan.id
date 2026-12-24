@@ -38,9 +38,15 @@
                                     {{ info.ipVersion === 'IPv6' ? 'IPv6 Ready' : info.ipVersion }}
                                 </span>
                                 <span
-                                    v-if="isDualStack"
-                                    class="text-xs font-mono font-bold px-2 py-0.5 rounded-full border bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-400">
-                                    Dual-Stack
+                                    v-if="stackState !== 'idle' && stackState !== 'local'"
+                                    aria-live="polite"
+                                    :class="[
+                                        'text-xs font-mono font-bold px-2 py-0.5 rounded-full border',
+                                        stackState === 'dual'
+                                            ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-400'
+                                            : 'border-border text-muted',
+                                    ]">
+                                    {{ stackBadgeLabel }}
                                 </span>
                             </div>
                             <p class="text-xl sm:text-2xl font-mono font-bold text-fg break-all">
@@ -107,6 +113,19 @@
                             </dd>
                         </div>
                     </dl>
+
+                    <!-- Alternate Stack Probe Status -->
+                    <div
+                        v-if="stackState === 'checking' || stackState === 'single'"
+                        aria-live="polite"
+                        class="px-6 py-3.5 border-t border-border bg-bg/50 text-xs font-mono text-muted">
+                        <template v-if="stackState === 'checking'">
+                            Checking {{ secondaryLabel }} connectivity via {{ activeProbeHost }}...
+                        </template>
+                        <template v-else>
+                            No {{ secondaryLabel }} address responded from this network (checked {{ checkedProbeHosts.join(' and ') }}).
+                        </template>
+                    </div>
                 </div>
 
                 <!-- Secondary Stack (IPv4 / IPv6) Card -->
@@ -138,13 +157,13 @@
                         <div class="bg-surface p-5">
                             <dt class="text-xs font-mono uppercase tracking-wider text-muted">ASN & Network</dt>
                             <dd class="mt-1.5 text-base font-bold text-fg">
-                                {{ secondaryInfo.asn ? `${secondaryInfo.asn}${secondaryInfo.organization ? ` · ${secondaryInfo.organization}` : ''}` : 'Unavailable' }}
+                                {{ secondaryLookupPending ? 'Looking up...' : (secondaryInfo.asn ? `${secondaryInfo.asn}${secondaryInfo.organization ? ` · ${secondaryInfo.organization}` : ''}` : 'Unavailable') }}
                             </dd>
                         </div>
                         <div class="bg-surface p-5">
                             <dt class="text-xs font-mono uppercase tracking-wider text-muted">Approximate Location</dt>
                             <dd class="mt-1.5 text-base font-bold text-fg">
-                                {{ secondaryInfo.location || 'Unavailable' }}
+                                {{ secondaryLookupPending ? 'Looking up...' : (secondaryInfo.location || 'Unavailable') }}
                             </dd>
                         </div>
                     </dl>
@@ -189,46 +208,138 @@ interface SecondaryIpInfo {
     location: string | null
 }
 
+const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/
+const IPV6_RE = /^[0-9a-f:]+$/i
+
+const STACK_PROBES = {
+    IPv4: [
+        { host: 'ipv4.icanhazip.com', url: 'https://ipv4.icanhazip.com', format: 'text' as const },
+        { host: 'api4.ipify.org', url: 'https://api4.ipify.org?format=json', format: 'json' as const },
+    ],
+    IPv6: [
+        { host: 'ipv6.icanhazip.com', url: 'https://ipv6.icanhazip.com', format: 'text' as const },
+        { host: 'api6.ipify.org', url: 'https://api6.ipify.org?format=json', format: 'json' as const },
+    ],
+}
+
+const isValidIpForFamily = (value: string, family: 'IPv4' | 'IPv6'): boolean => {
+    if (family === 'IPv4') {
+        if (!IPV4_RE.test(value)) return false
+        return value.split('.').every(octet => Number(octet) <= 255)
+    }
+    return value.includes(':') && IPV6_RE.test(value)
+}
+
 const copied = ref(false)
 const copiedSecondary = ref(false)
 const secondaryInfo = ref<SecondaryIpInfo | null>(null)
 const secondaryLabel = ref<'IPv4' | 'IPv6'>('IPv4')
+const secondaryLookupPending = ref(false)
+const stackState = ref<'idle' | 'checking' | 'dual' | 'single' | 'local'>('idle')
+const activeProbeHost = ref('')
+const checkedProbeHosts = ref<string[]>([])
 const pinging = ref(false)
 const latencyStats = ref<{ min: number; avg: number; samples: number[] } | null>(null)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 let secondaryCopyTimer: ReturnType<typeof setTimeout> | null = null
+let activeProbeController: AbortController | null = null
+let probeRunId = 0
 
-const isDualStack = computed(() => Boolean(secondaryInfo.value))
+const stackBadgeLabel = computed(() => {
+    if (stackState.value === 'checking') return `Checking ${secondaryLabel.value}...`
+    if (stackState.value === 'dual') return 'Dual-Stack'
+    if (stackState.value === 'single') return info.value?.ipVersion === 'IPv6' ? 'IPv6-only' : 'IPv4-only'
+    return ''
+})
 
-const detectAlternateStack = async (primaryVersion: NetworkInfo['ipVersion']) => {
-    if (primaryVersion === 'local') return
-    const checkV4 = primaryVersion === 'IPv6'
-    const endpoint = checkV4
-        ? 'https://api4.ipify.org?format=json'
-        : 'https://api6.ipify.org?format=json'
-    secondaryLabel.value = checkV4 ? 'IPv4' : 'IPv6'
+const abortActiveProbe = () => {
+    if (activeProbeController) {
+        activeProbeController.abort()
+        activeProbeController = null
+    }
+}
 
+const fetchProbeIp = async (
+    probe: { url: string; format: 'json' | 'text' },
+    family: 'IPv4' | 'IPv6',
+    controller: AbortController,
+): Promise<string> => {
+    const timer = setTimeout(() => controller.abort(), 3000)
     try {
-        const res = await fetch(endpoint, { signal: AbortSignal.timeout(3000) })
-        if (!res.ok) return
-        const data = await res.json() as { ip?: string }
-        if (data?.ip && data.ip !== info.value?.ip) {
-            secondaryInfo.value = { ip: data.ip, asn: null, organization: null, location: null }
-            try {
-                const details = await $fetch<SecondaryIpInfo>('/api/ip-info', { query: { ip: data.ip } })
-                secondaryInfo.value = details
-            } catch {
-                // Keep IP even if ASN/location enrichment fails.
+        const res = await fetch(probe.url, { signal: controller.signal, cache: 'no-store' })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const raw = probe.format === 'json'
+            ? ((await res.json() as { ip?: unknown })?.ip)
+            : await res.text()
+        const ip = typeof raw === 'string' ? raw.trim() : ''
+        if (!isValidIpForFamily(ip, family)) throw new Error('Invalid IP response')
+        return ip
+    } finally {
+        clearTimeout(timer)
+    }
+}
+
+const detectAlternateStack = async (primary: NetworkInfo) => {
+    abortActiveProbe()
+    const runId = ++probeRunId
+
+    if (primary.ipVersion === 'local') {
+        stackState.value = 'local'
+        return
+    }
+
+    const family: 'IPv4' | 'IPv6' = primary.ipVersion === 'IPv6' ? 'IPv4' : 'IPv6'
+    secondaryLabel.value = family
+    stackState.value = 'checking'
+    checkedProbeHosts.value = []
+
+    let detectedIp: string | null = null
+    for (const probe of STACK_PROBES[family]) {
+        if (runId !== probeRunId) return
+        activeProbeHost.value = probe.host
+        checkedProbeHosts.value.push(probe.host)
+        const controller = new AbortController()
+        activeProbeController = controller
+        try {
+            detectedIp = await fetchProbeIp(probe, family, controller)
+            break
+        } catch {
+            // Try fallback probe on error, block, or timeout.
+        } finally {
+            if (activeProbeController === controller) {
+                activeProbeController = null
             }
         }
+    }
+
+    if (runId !== probeRunId) return
+
+    if (!detectedIp || detectedIp.toLowerCase() === primary.ip.toLowerCase()) {
+        stackState.value = 'single'
+        return
+    }
+
+    secondaryInfo.value = { ip: detectedIp, asn: null, organization: null, location: null }
+    stackState.value = 'dual'
+    secondaryLookupPending.value = true
+
+    try {
+        const details = await $fetch<SecondaryIpInfo>('/api/ip-info', { query: { ip: detectedIp } })
+        if (runId === probeRunId) {
+            secondaryInfo.value = details
+        }
     } catch {
-        // Single-stack network or timeout — leave secondaryInfo null.
+        // Keep IP even if ASN/location enrichment fails.
+    } finally {
+        if (runId === probeRunId) {
+            secondaryLookupPending.value = false
+        }
     }
 }
 
 watch(info, (val) => {
-    if (val && !secondaryInfo.value) {
-        detectAlternateStack(val.ipVersion)
+    if (val && stackState.value === 'idle') {
+        detectAlternateStack(val)
     }
 }, { immediate: true })
 
@@ -281,6 +392,8 @@ const copyIp = async () => {
 }
 
 onUnmounted(() => {
+    probeRunId++
+    abortActiveProbe()
     if (copyTimer) clearTimeout(copyTimer)
     if (secondaryCopyTimer) clearTimeout(secondaryCopyTimer)
 })
