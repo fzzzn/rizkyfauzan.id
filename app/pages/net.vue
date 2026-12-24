@@ -7,20 +7,44 @@
         <div class="max-w-3xl mx-auto mb-16">
             <ClientOnly>
                 <template #fallback>
-                    <div class="bg-surface border border-border rounded-xl p-6 animate-pulse space-y-4">
-                        <div class="h-6 w-1/3 bg-muted/20 rounded" />
-                        <div class="h-10 w-2/3 bg-muted/20 rounded" />
-                        <div class="grid grid-cols-2 gap-4 pt-4">
-                            <div v-for="n in 4" :key="n" class="h-16 bg-muted/20 rounded-lg" />
+                    <div class="bg-surface border border-border rounded-xl overflow-hidden animate-pulse">
+                        <div class="p-4 sm:p-6 border-b border-border space-y-4">
+                            <div class="space-y-2">
+                                <div class="h-5 w-56 max-w-full bg-muted/20 rounded" />
+                                <div class="h-7 sm:h-8 w-72 max-w-full bg-muted/20 rounded" />
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <div class="h-11 sm:h-9 w-28 bg-muted/20 rounded-lg" />
+                                <div class="h-11 sm:h-9 w-28 bg-muted/20 rounded-lg" />
+                                <div class="h-11 sm:h-9 w-24 bg-muted/20 rounded-lg" />
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px bg-border">
+                            <div v-for="n in 4" :key="n" class="bg-surface p-5 space-y-2">
+                                <div class="h-3.5 w-28 bg-muted/20 rounded" />
+                                <div class="h-6 w-40 bg-muted/20 rounded" />
+                            </div>
                         </div>
                     </div>
                 </template>
 
-                <div v-if="pending || (!info && !error)" class="bg-surface border border-border rounded-xl p-6 animate-pulse space-y-4">
-                    <div class="h-6 w-1/3 bg-muted/20 rounded" />
-                    <div class="h-10 w-2/3 bg-muted/20 rounded" />
-                    <div class="grid grid-cols-2 gap-4 pt-4">
-                        <div v-for="n in 4" :key="n" class="h-16 bg-muted/20 rounded-lg" />
+                <div v-if="pending || (!info && !error)" class="bg-surface border border-border rounded-xl overflow-hidden animate-pulse">
+                    <div class="p-4 sm:p-6 border-b border-border space-y-4">
+                        <div class="space-y-2">
+                            <div class="h-5 w-56 max-w-full bg-muted/20 rounded" />
+                            <div class="h-7 sm:h-8 w-72 max-w-full bg-muted/20 rounded" />
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <div class="h-11 sm:h-9 w-28 bg-muted/20 rounded-lg" />
+                            <div class="h-11 sm:h-9 w-28 bg-muted/20 rounded-lg" />
+                            <div class="h-11 sm:h-9 w-24 bg-muted/20 rounded-lg" />
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px bg-border">
+                        <div v-for="n in 4" :key="n" class="bg-surface p-5 space-y-2">
+                            <div class="h-3.5 w-28 bg-muted/20 rounded" />
+                            <div class="h-6 w-40 bg-muted/20 rounded" />
+                        </div>
                     </div>
                 </div>
 
@@ -33,38 +57,40 @@
                 <div v-else class="space-y-6">
                 <div class="bg-surface border border-border rounded-xl overflow-hidden">
                     <!-- IP Hero -->
-                    <div class="p-6 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                        <div class="min-w-0">
-                            <div class="flex flex-wrap items-center gap-2 mb-1.5">
-                                <span class="text-xs font-mono uppercase tracking-wider text-muted">
+                    <div class="p-4 sm:p-6 border-b border-border space-y-4">
+                        <div class="min-w-0 space-y-1.5">
+                            <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+                                <span class="text-xs font-mono uppercase tracking-wider text-muted whitespace-nowrap">
                                     {{ info.ipVersion === 'IPv6' ? 'Primary · IPv6 Address' : 'Primary · IPv4 Address' }}
                                 </span>
-                                <span
-                                    :class="[
-                                        'text-xs font-mono font-bold px-2 py-0.5 rounded-full border',
-                                        info.ipVersion === 'IPv6'
-                                            ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-400'
-                                            : 'border-border text-muted',
-                                    ]">
-                                    {{ info.ipVersion === 'IPv6' ? 'IPv6 Ready' : info.ipVersion }}
-                                </span>
-                                <span
-                                    v-if="stackState !== 'idle' && stackState !== 'local'"
-                                    aria-live="polite"
-                                    :class="[
-                                        'text-xs font-mono font-bold px-2 py-0.5 rounded-full border',
-                                        stackState === 'dual'
-                                            ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-400'
-                                            : 'border-border text-muted',
-                                    ]">
-                                    {{ stackBadgeLabel }}
-                                </span>
+                                <div class="flex flex-wrap items-center gap-2 min-h-[22px]">
+                                    <span
+                                        :class="[
+                                            'text-xs font-mono font-bold px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0',
+                                            info.ipVersion === 'IPv6'
+                                                ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-400'
+                                                : 'border-border text-muted',
+                                        ]">
+                                        {{ info.ipVersion === 'IPv6' ? 'IPv6 Ready' : info.ipVersion }}
+                                    </span>
+                                    <span
+                                        v-if="stackState !== 'idle' && stackState !== 'local'"
+                                        aria-live="polite"
+                                        :class="[
+                                            'text-xs font-mono font-bold px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0',
+                                            stackState === 'dual'
+                                                ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-400'
+                                                : 'border-border text-muted',
+                                        ]">
+                                        {{ stackBadgeLabel }}
+                                    </span>
+                                </div>
                             </div>
-                            <p class="text-xl sm:text-2xl font-mono font-bold text-fg break-all">
+                            <p class="text-base sm:text-xl md:text-2xl font-mono font-bold text-fg tabular-nums break-all">
                                 {{ info.ip }}
                             </p>
                         </div>
-                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <div class="flex flex-wrap items-center gap-2">
                             <button
                                 type="button"
                                 :disabled="rechecking || pinging"
@@ -155,26 +181,28 @@
 
                 <!-- Secondary Stack (IPv4 / IPv6) Card -->
                 <div v-if="secondaryInfo" class="bg-surface border border-border rounded-xl overflow-hidden">
-                    <div class="p-6 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                        <div class="min-w-0">
-                            <div class="flex flex-wrap items-center gap-2 mb-1.5">
-                                <span class="text-xs font-mono uppercase tracking-wider text-muted">
+                    <div class="p-4 sm:p-6 border-b border-border space-y-4">
+                        <div class="min-w-0 space-y-1.5">
+                            <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+                                <span class="text-xs font-mono uppercase tracking-wider text-muted whitespace-nowrap">
                                     Secondary · {{ secondaryLabel }} Address
                                 </span>
-                                <span class="text-xs font-mono font-bold px-2 py-0.5 rounded-full border border-border text-muted">
-                                    {{ secondaryLabel }}
-                                </span>
-                                <span v-if="secondaryProbeHost" class="text-xs font-mono text-muted">
-                                    via {{ secondaryProbeHost }}
-                                </span>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="text-xs font-mono font-bold px-2 py-0.5 rounded-full border border-border text-muted whitespace-nowrap shrink-0">
+                                        {{ secondaryLabel }}
+                                    </span>
+                                    <span v-if="secondaryProbeHost" class="text-xs font-mono text-muted whitespace-nowrap">
+                                        via {{ secondaryProbeHost }}
+                                    </span>
+                                </div>
                             </div>
-                            <p class="text-xl sm:text-2xl font-mono font-bold text-fg break-all">
+                            <p class="text-base sm:text-xl md:text-2xl font-mono font-bold text-fg tabular-nums break-all">
                                 {{ secondaryInfo.ip }}
                             </p>
                         </div>
                         <button
                             type="button"
-                            class="border border-border text-fg px-4 py-2 rounded-lg hover:bg-fg/5 transition-colors text-sm font-semibold cursor-pointer shrink-0 inline-flex items-center justify-center gap-2"
+                            class="border border-border text-fg px-4 py-2 min-h-[44px] sm:min-h-0 rounded-lg hover:bg-fg/5 transition-colors text-sm font-semibold cursor-pointer inline-flex items-center justify-center gap-2"
                             @click="copySecondaryIp">
                             <Icon :name="copiedSecondary ? 'heroicons:check' : 'heroicons:clipboard-document'" size="16" aria-hidden="true" />
                             <span>{{ copiedSecondary ? 'Copied' : `Copy ${secondaryLabel}` }}</span>
