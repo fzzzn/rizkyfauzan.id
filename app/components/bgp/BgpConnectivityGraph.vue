@@ -75,7 +75,7 @@
                             :marker-end="`url(#${isEdgeHighlighted(edge) ? arrowActiveId : arrowId})`"
                             :class="[
                                 'bgp-edge transition-opacity duration-150',
-                                hoveredId && !isEdgeHighlighted(edge) ? 'opacity-15' : '',
+                                hasActiveHighlight && !isEdgeHighlighted(edge) ? 'opacity-12' : '',
                                 isEdgeHighlighted(edge) ? 'bgp-edge-active' : '',
                             ]">
                             <title>{{ edge.from }} → {{ edge.to }} ({{ edge.weight }} path{{ edge.weight === 1 ? '' : 's' }})</title>
@@ -102,7 +102,7 @@
                         :class="[
                             'bgp-node transition-opacity duration-150',
                             node.clickable ? 'cursor-pointer focus:outline-none' : '',
-                            hoveredId && !isNodeHighlighted(node.id) ? 'opacity-30' : '',
+                            hasActiveHighlight && !isNodeHighlighted(node.id) ? 'opacity-25' : '',
                         ]"
                         @mouseenter="hoveredId = node.id"
                         @mouseleave="hoveredId = null"
@@ -117,7 +117,7 @@
                             :y="node.y"
                             :width="node.width"
                             :height="node.height"
-                            :class="`bgp-node-box bgp-node-${node.kind}`" />
+                            :class="[`bgp-node-box bgp-node-${node.kind}`, node.isFocus ? 'bgp-node-focus' : '']" />
                         <text
                             v-if="node.id === 'IX_RS'"
                             :x="node.x + node.width / 2"
@@ -172,6 +172,79 @@
             {{ exportError }}
         </p>
 
+        <!-- Observed End-to-End Network Paths (click to isolate inside SVG) -->
+        <div v-if="mode === 'prefix' && layout.paths.length" class="border border-border rounded-lg bg-bg/40 p-3.5 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-xs font-mono uppercase tracking-wider text-muted">
+                    Observed Network Paths ({{ filteredPaths.length }}{{ pathFilter.trim() ? ` of ${layout.paths.length}` : '' }})
+                </p>
+                <div class="flex items-center gap-2">
+                    <button
+                        v-if="pinnedPathId"
+                        type="button"
+                        class="text-xs font-mono font-semibold text-fg underline underline-offset-2 cursor-pointer"
+                        @click="pinnedPathId = null">
+                        Clear selection
+                    </button>
+                    <label :for="pathFilterId" class="sr-only">Filter observed paths</label>
+                    <input
+                        :id="pathFilterId"
+                        v-model="pathFilter"
+                        type="text"
+                        placeholder="Filter ASN / RRC..."
+                        autocomplete="off"
+                        class="w-36 sm:w-44 px-2.5 py-1 min-h-[36px] sm:min-h-0 rounded border border-border bg-surface text-fg placeholder:text-muted font-mono text-xs focus:outline-none focus:ring-2 focus:ring-inverse-bg">
+                </div>
+            </div>
+
+            <div class="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
+                <button
+                    v-for="(path, pIdx) in visiblePaths"
+                    :key="path.id"
+                    type="button"
+                    :aria-pressed="pinnedPathId === path.id"
+                    :class="[
+                        'w-full text-left px-3 py-2 rounded-md border text-xs font-mono transition-colors cursor-pointer space-y-1',
+                        pinnedPathId === path.id
+                            ? 'bg-sky-500/10 border-sky-500/60 text-fg'
+                            : 'bg-surface border-border hover:bg-fg/5 text-secondary',
+                    ]"
+                    @mouseenter="hoveredPathId = path.id"
+                    @mouseleave="hoveredPathId = null"
+                    @focus="hoveredPathId = path.id"
+                    @blur="hoveredPathId = null"
+                    @click="pinnedPathId = pinnedPathId === path.id ? null : path.id">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-muted">
+                            <strong class="text-fg">#{{ pIdx + 1 }}</strong> · {{ path.count }} sighting{{ path.count === 1 ? '' : 's' }}
+                            <template v-if="path.collectors.length">
+                                · {{ path.collectors.slice(0, 3).join(', ') }}<span v-if="path.collectors.length > 3">+{{ path.collectors.length - 3 }}</span>
+                            </template>
+                        </span>
+                        <span v-if="focusAsn && path.prefixes.length" class="text-muted truncate max-w-[180px]">
+                            {{ path.prefixes[0] }}
+                        </span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1 leading-snug">
+                        <template v-for="(hop, hIdx) in path.nodes" :key="`${path.id}-${hIdx}`">
+                            <span v-if="hIdx > 0" class="text-muted">→</span>
+                            <span :class="hop === focusAsn || hIdx === 0 ? 'font-bold text-fg' : 'text-secondary'">
+                                {{ hop }}
+                            </span>
+                        </template>
+                    </div>
+                </button>
+            </div>
+
+            <button
+                v-if="filteredPaths.length > 10"
+                type="button"
+                class="text-xs font-mono text-fg underline underline-offset-2 hover:text-muted cursor-pointer"
+                @click="showAllPaths = !showAllPaths">
+                {{ showAllPaths ? 'Show top 10 paths' : `Show all ${filteredPaths.length} paths` }}
+            </button>
+        </div>
+
         <!-- Chart Display Options (matching bgp.tools) -->
         <details class="border border-border rounded-lg bg-bg/40">
             <summary class="px-3.5 py-2.5 text-xs font-semibold text-fg cursor-pointer select-none hover:bg-fg/5">
@@ -215,6 +288,16 @@
                     </select>
                 </div>
                 <div class="flex items-center gap-2">
+                    <label :for="highlightModeId" class="text-muted shrink-0">Hover:</label>
+                    <select
+                        :id="highlightModeId"
+                        v-model="highlightMode"
+                        class="px-2 py-1 rounded border border-border bg-surface text-fg font-mono text-xs cursor-pointer">
+                        <option value="paths">Full observed paths</option>
+                        <option value="edges">Direct edges only</option>
+                    </select>
+                </div>
+                <div class="flex items-center gap-2">
                     <label :for="maxNodesId" class="text-muted shrink-0">Max nodes:</label>
                     <select
                         :id="maxNodesId"
@@ -240,6 +323,7 @@ const props = defineProps<{
     routes?: BgpLookingGlassRoute[]
     asnNames?: Record<string, string>
     asnData?: BgpAsnResult
+    focusAsn?: string
 }>()
 
 defineEmits<{
@@ -251,9 +335,15 @@ const arrowId = `bgp-arrow-${uid}`
 const arrowActiveId = `bgp-arrow-active-${uid}`
 const minPathsId = `bgp-min-paths-${uid}`
 const maxNodesId = `bgp-max-nodes-${uid}`
+const highlightModeId = `bgp-highlight-mode-${uid}`
+const pathFilterId = `bgp-path-filter-${uid}`
 
 const svgEl = ref<SVGSVGElement | null>(null)
 const hoveredId = ref<string | null>(null)
+const hoveredPathId = ref<string | null>(null)
+const pinnedPathId = ref<string | null>(null)
+const pathFilter = ref('')
+const showAllPaths = ref(false)
 
 const showTier1Shading = ref(true)
 const collapseIxRs = ref(true)
@@ -261,6 +351,7 @@ const stopAtTier1 = ref(true)
 const hideDeadEndPeers = ref(true)
 const scaleEdgesByWeight = ref(true)
 const showEdgeCounts = ref(false)
+const highlightMode = ref<'paths' | 'edges'>('paths')
 const minEdgeWeight = ref(1)
 const maxNodes = ref(35)
 const exportingPng = ref(false)
@@ -273,6 +364,7 @@ const options = computed<BgpGraphOptions>(() => ({
     minEdgeWeight: minEdgeWeight.value,
     maxNodes: maxNodes.value,
     scaleEdgesByWeight: scaleEdgesByWeight.value,
+    focusAsn: props.focusAsn,
 }))
 
 const layout = computed(() => {
@@ -282,27 +374,79 @@ const layout = computed(() => {
     return buildPrefixGraph(props.resource, props.routes || [], props.asnNames || {}, options.value)
 })
 
+const filteredPaths = computed(() => {
+    const q = pathFilter.value.trim().toLowerCase()
+    if (!q) return layout.value.paths
+    return layout.value.paths.filter(p =>
+        p.nodes.some(n => n.toLowerCase().includes(q))
+        || p.collectors.some(c => c.toLowerCase().includes(q))
+        || p.prefixes.some(pr => pr.toLowerCase().includes(q)),
+    )
+})
+
+const visiblePaths = computed(() =>
+    showAllPaths.value ? filteredPaths.value : filteredPaths.value.slice(0, 10),
+)
+
+watch(() => props.resource, () => {
+    pinnedPathId.value = null
+    hoveredPathId.value = null
+    hoveredId.value = null
+    pathFilter.value = ''
+    showAllPaths.value = false
+})
+
 const visibleClusters = computed(() =>
     showTier1Shading.value ? layout.value.clusters : [],
 )
 
-const connectedIds = computed(() => {
-    const id = hoveredId.value
-    const set = new Set<string>()
-    if (!id) return set
-    set.add(id)
-    for (const edge of layout.value.edges) {
-        if (edge.from === id) set.add(edge.to)
-        if (edge.to === id) set.add(edge.from)
+const activeHighlight = computed(() => {
+    const targetPathId = hoveredPathId.value || pinnedPathId.value
+    if (targetPathId) {
+        const match = layout.value.paths.find(p => p.id === targetPathId)
+        if (match) {
+            return {
+                active: true,
+                nodes: new Set(match.nodes),
+                edges: new Set(match.edgeIds),
+            }
+        }
     }
-    return set
+
+    const nodeId = hoveredId.value
+    if (!nodeId) {
+        return { active: false, nodes: new Set<string>(), edges: new Set<string>() }
+    }
+
+    const nodes = new Set<string>([nodeId])
+    const edges = new Set<string>()
+
+    if (highlightMode.value === 'paths' && layout.value.paths.length) {
+        for (const p of layout.value.paths) {
+            if (!p.nodes.includes(nodeId)) continue
+            p.nodes.forEach(n => nodes.add(n))
+            p.edgeIds.forEach(eid => edges.add(eid))
+        }
+    } else {
+        for (const edge of layout.value.edges) {
+            if (edge.from === nodeId || edge.to === nodeId) {
+                nodes.add(edge.from)
+                nodes.add(edge.to)
+                edges.add(edge.id)
+            }
+        }
+    }
+
+    return { active: true, nodes, edges }
 })
 
+const hasActiveHighlight = computed(() => activeHighlight.value.active)
+
 const isEdgeHighlighted = (edge: BgpGraphEdge) =>
-    Boolean(hoveredId.value && (edge.from === hoveredId.value || edge.to === hoveredId.value))
+    activeHighlight.value.active && activeHighlight.value.edges.has(edge.id)
 
 const isNodeHighlighted = (id: string) =>
-    connectedIds.value.has(id)
+    activeHighlight.value.nodes.has(id)
 
 const buildStandaloneSvg = (): { markup: string; bgColor: string } | null => {
     if (!svgEl.value) return null
@@ -330,6 +474,7 @@ const buildStandaloneSvg = (): { markup: string; bgColor: string } | null => {
         `.bgp-node-origin{stroke:${v('--g-origin-stroke')};stroke-width:1.6}`,
         `.bgp-node-tier1{stroke:${v('--g-tier1-stroke')};stroke-width:1.4}`,
         `.bgp-node-ix{stroke:${v('--g-ix-stroke')};stroke-width:1.4}`,
+        `.bgp-node-focus{stroke:${v('--g-edge-active')};stroke-width:2.4}`,
         `.bgp-node-asn{fill:${v('--g-asn')};font:700 11px ui-monospace,monospace}`,
         `.bgp-node-name{fill:${v('--g-name')};font:10px ui-sans-serif,system-ui,sans-serif}`,
     ].join('')
@@ -496,6 +641,10 @@ const downloadPng = async () => {
 .bgp-node-ix {
     stroke: var(--g-ix-stroke);
     stroke-width: 1.4;
+}
+.bgp-node-focus {
+    stroke: var(--g-edge-active);
+    stroke-width: 2.4;
 }
 .bgp-node:focus-visible .bgp-node-box {
     stroke-width: 2.5;

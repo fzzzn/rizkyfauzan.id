@@ -128,6 +128,20 @@ interface RipeLookingGlass {
   }>
 }
 
+interface RipeBgpStateRoute {
+  source_id?: string
+  target_prefix?: string
+  path?: Array<number | string>
+  community?: Array<string | number | Array<string | number>>
+}
+
+interface RipeBgpState {
+  query_time?: string
+  resource?: string
+  nr_routes?: number
+  bgp_state?: RipeBgpStateRoute[]
+}
+
 interface RipeWhois {
   authorities?: string[]
   records?: Array<Array<{ key?: string; value?: string }>>
@@ -199,7 +213,84 @@ const MAX_RPKI_CHECKS = 4
 const MAX_IXP_LIST = 120
 const MAX_FAC_LIST = 100
 const MAX_RELATED_PREFIXES = 40
-const USER_AGENT = 'rizkyfauzan.id/1.0 (https://rizkyfauzan.id/bgp)'
+const MAX_MEM_CACHE_ENTRIES = 100
+const USER_AGENT = 'rizkyfauzan.id/1.0 (+https://rizkyfauzan.id/bgp; contact@rizkyfauzan.id)'
+
+interface EdgeCache {
+  match: (request: Request | string) => Promise<Response | undefined>
+  put: (request: Request | string, response: Response) => Promise<void>
+}
+
+const memCache = new Map<string, { expiresAt: number; payload: BgpViewResponse }>()
+
+function getEdgeCache(): EdgeCache | null {
+  const candidate = (globalThis as { caches?: { default?: EdgeCache } }).caches?.default
+  return candidate && typeof candidate.match === 'function' && typeof candidate.put === 'function'
+    ? candidate
+    : null
+}
+
+function getCacheTtlSeconds(view: string): number {
+  if (view === 'lg' || view === 'paths') return 600
+  return 1800
+}
+
+function buildCacheKey(resource: string, view: string): string {
+  return `https://bgp-cache.local/api/bgp?q=${encodeURIComponent(resource.toLowerCase())}&view=${encodeURIComponent(view)}`
+}
+
+async function readCachedResponse(key: string): Promise<BgpViewResponse | null> {
+  const now = Date.now()
+  const mem = memCache.get(key)
+  if (mem && mem.expiresAt > now) {
+    return mem.payload
+  }
+  if (mem) memCache.delete(key)
+
+  const cache = getEdgeCache()
+  if (!cache) return null
+  try {
+    const hit = await cache.match(key)
+    if (!hit) return null
+    const data = await hit.json() as BgpViewResponse
+    return data
+  } catch {
+    return null
+  }
+}
+
+function writeCachedResponse(event: Parameters<typeof setResponseHeader>[0], key: string, payload: BgpViewResponse, ttlSeconds: number): void {
+  if (memCache.size >= MAX_MEM_CACHE_ENTRIES) {
+    const oldestKey = memCache.keys().next().value
+    if (oldestKey) memCache.delete(oldestKey)
+  }
+  memCache.set(key, { expiresAt: Date.now() + ttlSeconds * 1000, payload })
+
+  const cache = getEdgeCache()
+  if (!cache) return
+  const response = new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`,
+    },
+  })
+  const putPromise = cache.put(key, response).catch(() => {})
+  if (typeof event.waitUntil === 'function') {
+    event.waitUntil(putPromise)
+  }
+}
+
+function peeringDbHeaders(apiKey: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Accept': 'application/json',
+    'User-Agent': USER_AGENT,
+  }
+  if (apiKey) {
+    headers.Authorization = `Api-Key ${apiKey}`
+  }
+  return headers
+}
 
 function isSafeHttpUrl(raw: string | undefined): string | null {
   if (!raw || !raw.trim()) return null
@@ -235,33 +326,86 @@ function normalizeRecords(rawRecords: Array<Array<{ key?: string; value?: string
     .filter(group => group.length > 0)
 }
 
-async function fetchRipeStat<T>(endpoint: string, params: Record<string, string>, timeoutMs = 12000): Promise<T | null> {
+interface RipeFetchResult<T> {
+  data: T | null
+  status: number | null
+  rateLimited: boolean
+  timedOut: boolean
+  retryAfter: string | null
+}
+
+async function fetchRipeStatDetailed<T>(endpoint: string, params: Record<string, string>, timeoutMs = 12000): Promise<RipeFetchResult<T>> {
   const url = new URL(`https://stat.ripe.net/data/${endpoint}/data.json`)
   url.searchParams.set('sourceapp', 'rizkyfauzan.id')
   for (const [k, v] of Object.entries(params)) {
     url.searchParams.set(k, v)
   }
 
-  const response = await fetch(url.toString(), {
-    headers: {
-      'Accept': 'application/json',
-      'User-Agent': USER_AGENT,
-    },
-    signal: AbortSignal.timeout(timeoutMs),
-  })
-  if (!response.ok) return null
-
-  const payload = await response.json() as RipeStatEnvelope<T>
-  return payload.data ?? null
-}
-
-async function fetchPeeringDbNetwork(asnNumber: number): Promise<BgpPeeringDbInfo | null> {
   try {
-    const response = await fetch(`https://www.peeringdb.com/api/net?asn=${asnNumber}&depth=2`, {
+    const response = await fetch(url.toString(), {
       headers: {
         'Accept': 'application/json',
         'User-Agent': USER_AGENT,
       },
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (response.status === 429) {
+      return {
+        data: null,
+        status: 429,
+        rateLimited: true,
+        timedOut: false,
+        retryAfter: response.headers.get('retry-after'),
+      }
+    }
+    if (!response.ok) {
+      return { data: null, status: response.status, rateLimited: false, timedOut: false, retryAfter: null }
+    }
+
+    const payload = await response.json() as RipeStatEnvelope<T>
+    return { data: payload.data ?? null, status: response.status, rateLimited: false, timedOut: false, retryAfter: null }
+  } catch (err) {
+    const name = err && typeof err === 'object' && 'name' in err ? String((err as { name?: unknown }).name) : ''
+    const timedOut = name === 'TimeoutError' || name === 'AbortError'
+    return { data: null, status: null, rateLimited: false, timedOut, retryAfter: null }
+  }
+}
+
+async function fetchRipeStat<T>(endpoint: string, params: Record<string, string>, timeoutMs = 12000): Promise<T | null> {
+  const result = await fetchRipeStatDetailed<T>(endpoint, params, timeoutMs)
+  return result.data
+}
+
+function throwRipeStatError(endpoint: string, result: RipeFetchResult<unknown>, timeoutMs: number): never {
+  if (result.rateLimited) {
+    const hint = result.retryAfter ? ` Retry after ${result.retryAfter}s.` : ' Wait a few seconds and retry.'
+    throw createError({
+      statusCode: 429,
+      statusMessage: `RIPEstat rate limit reached (HTTP 429).${hint}`,
+    })
+  }
+  if (result.timedOut) {
+    throw createError({
+      statusCode: 504,
+      statusMessage: `RIPEstat ${endpoint} timed out after ${Math.round(timeoutMs / 1000)}s. Please retry.`,
+    })
+  }
+  if (result.status !== null) {
+    throw createError({
+      statusCode: 502,
+      statusMessage: `RIPEstat ${endpoint} returned HTTP ${result.status}.`,
+    })
+  }
+  throw createError({
+    statusCode: 502,
+    statusMessage: `RIPEstat ${endpoint} query failed.`,
+  })
+}
+
+async function fetchPeeringDbNetwork(asnNumber: number, apiKey: string): Promise<BgpPeeringDbInfo | null> {
+  try {
+    const response = await fetch(`https://www.peeringdb.com/api/net?asn=${asnNumber}&depth=2`, {
+      headers: peeringDbHeaders(apiKey),
       signal: AbortSignal.timeout(5500),
     })
     if (!response.ok) return null
@@ -322,16 +466,13 @@ async function fetchPeeringDbNetwork(asnNumber: number): Promise<BgpPeeringDbInf
   }
 }
 
-async function fetchPeeringDbNames(asnNumbers: number[], maxCount = 45): Promise<Map<number, string>> {
+async function fetchPeeringDbNames(asnNumbers: number[], apiKey: string, maxCount = 45): Promise<Map<number, string>> {
   const result = new Map<number, string>()
   const unique = Array.from(new Set(asnNumbers)).slice(0, maxCount)
   if (!unique.length) return result
   try {
     const response = await fetch(`https://www.peeringdb.com/api/net?asn__in=${unique.join(',')}&fields=asn,name`, {
-      headers: {
-        'Accept': 'application/json',
-        'User-Agent': USER_AGENT,
-      },
+      headers: peeringDbHeaders(apiKey),
       signal: AbortSignal.timeout(4000),
     })
     if (!response.ok) return result
@@ -347,22 +488,41 @@ async function fetchPeeringDbNames(asnNumbers: number[], maxCount = 45): Promise
   return result
 }
 
-async function lookupAsn(asnNumber: number, rawQuery: string): Promise<BgpAsnResult> {
+async function lookupAsn(asnNumber: number, rawQuery: string, peeringDbApiKey: string): Promise<BgpAsnResult> {
   const asnResource = `AS${asnNumber}`
   const asnDigits = String(asnNumber)
   const warnings: string[] = []
 
-  // Keep initial RIPEstat fan-out tight and give slow cache-miss endpoints 12s.
-  const [overview, announced, neighboursData, abuseData, peeringDb] = await Promise.all([
-    fetchRipeStat<RipeAsOverview>('as-overview', { resource: asnDigits }, 10000).catch(() => null),
-    fetchRipeStat<RipeAnnouncedPrefixes>('announced-prefixes', { resource: asnDigits }, 12000).catch(() => null),
-    fetchRipeStat<RipeAsnNeighbours>('asn-neighbours', { resource: asnDigits }, 12000).catch(() => null),
-    fetchRipeStat<RipeAbuseContact>('abuse-contact-finder', { resource: asnDigits }, 10000).catch(() => null),
-    fetchPeeringDbNetwork(asnNumber),
+  // Batch RIPEstat calls (max 2 concurrent) to stay well under per-IP limits.
+  const [overviewRes, announcedRes, peeringDb] = await Promise.all([
+    fetchRipeStatDetailed<RipeAsOverview>('as-overview', { resource: asnDigits }, 10000),
+    fetchRipeStatDetailed<RipeAnnouncedPrefixes>('announced-prefixes', { resource: asnDigits }, 12000),
+    fetchPeeringDbNetwork(asnNumber, peeringDbApiKey),
   ])
 
+  const rateLimitedFirst = overviewRes.rateLimited ? overviewRes : (announcedRes.rateLimited ? announcedRes : null)
+  if (rateLimitedFirst && !overviewRes.data && !announcedRes.data && !peeringDb) {
+    throwRipeStatError('as-overview', rateLimitedFirst, 10000)
+  }
+
+  let neighboursRes: RipeFetchResult<RipeAsnNeighbours> = { data: null, status: null, rateLimited: false, timedOut: false, retryAfter: null }
+  let abuseRes: RipeFetchResult<RipeAbuseContact> = { data: null, status: null, rateLimited: false, timedOut: false, retryAfter: null }
+  if (!rateLimitedFirst) {
+    [neighboursRes, abuseRes] = await Promise.all([
+      fetchRipeStatDetailed<RipeAsnNeighbours>('asn-neighbours', { resource: asnDigits }, 12000),
+      fetchRipeStatDetailed<RipeAbuseContact>('abuse-contact-finder', { resource: asnDigits }, 10000),
+    ])
+  } else {
+    warnings.push('RIPEstat rate limit reached; skipped secondary neighbour and abuse lookups.')
+  }
+
+  const overview = overviewRes.data
+  const announced = announcedRes.data
+  const neighboursData = neighboursRes.data
+  const abuseData = abuseRes.data
+
   if (!overview && !announced && !neighboursData && !peeringDb) {
-    throw createError({ statusCode: 502, statusMessage: 'RIPEstat BGP lookup failed.' })
+    throwRipeStatError('as-overview', overviewRes, 10000)
   }
 
   let allPrefixes = (announced?.prefixes || [])
@@ -379,15 +539,15 @@ async function lookupAsn(asnNumber: number, rawQuery: string): Promise<BgpAsnRes
   let prefixesLoaded = announced !== null
   let prefixesSource: 'announced-prefixes' | 'ris-prefixes' | null = announced !== null ? 'announced-prefixes' : null
 
-  // If announced-prefixes timed out OR returned empty for an announced ASN, fall back to ris-prefixes.
-  const shouldFallbackPrefixes = (!announced || allPrefixes.length === 0) && (overview?.announced !== false)
+  // If announced-prefixes timed out OR returned empty for an announced ASN, fall back to ris-prefixes (skip on 429).
+  const shouldFallbackPrefixes = !rateLimitedFirst && (!announced || allPrefixes.length === 0) && (overview?.announced !== false)
   if (shouldFallbackPrefixes) {
     const risData = await fetchRipeStat<RipeRisPrefixes>('ris-prefixes', {
       resource: asnDigits,
       list_prefixes: 'true',
       types: 'o',
       af: 'v4,v6',
-    }, 12000).catch(() => null)
+    }, 12000)
 
     if (risData) {
       const v4List = (risData.prefixes?.v4?.originating || []).map(p => ({ prefix: p.trim(), family: 'IPv4' as const })).filter(p => Boolean(p.prefix))
@@ -428,7 +588,7 @@ async function lookupAsn(asnNumber: number, rawQuery: string): Promise<BgpAsnRes
     ...rightRaw.slice(0, 18),
     ...uncertainRaw.slice(0, 9),
   ].map(n => n.asn)
-  const nameMap = await fetchPeeringDbNames(topAsnsForNames)
+  const nameMap = await fetchPeeringDbNames(topAsnsForNames, peeringDbApiKey)
 
   const toNeighbour = (n: NonNullable<RipeAsnNeighbours['neighbours']>[number], type: 'left' | 'right' | 'uncertain'): BgpNeighbour => ({
     asn: `AS${n.asn}`,
@@ -482,16 +642,35 @@ async function lookupAsn(asnNumber: number, rawQuery: string): Promise<BgpAsnRes
 }
 
 async function lookupIpOrPrefix(rawQuery: string, resource: string, kind: 'ip' | 'prefix', ipForFallback: string): Promise<BgpPrefixResult> {
-  const [netInfo, prefixOverview, routingStatus, abuseData, relatedData] = await Promise.all([
-    fetchRipeStat<RipeNetworkInfo>('network-info', { resource: kind === 'ip' ? resource : ipForFallback }).catch(() => null),
-    fetchRipeStat<RipePrefixOverview>('prefix-overview', { resource }).catch(() => null),
-    fetchRipeStat<RipeRoutingStatus>('routing-status', { resource }).catch(() => null),
-    fetchRipeStat<RipeAbuseContact>('abuse-contact-finder', { resource }).catch(() => null),
-    fetchRipeStat<RipeRelatedPrefixes>('related-prefixes', { resource }).catch(() => null),
+  // Batch RIPEstat calls (max 3 concurrent) and short-circuit secondary calls on 429.
+  const [netInfoRes, prefixOverviewRes, routingStatusRes] = await Promise.all([
+    fetchRipeStatDetailed<RipeNetworkInfo>('network-info', { resource: kind === 'ip' ? resource : ipForFallback }, 10000),
+    fetchRipeStatDetailed<RipePrefixOverview>('prefix-overview', { resource }, 10000),
+    fetchRipeStatDetailed<RipeRoutingStatus>('routing-status', { resource }, 12000),
   ])
 
+  const rateLimitedFirst = [netInfoRes, prefixOverviewRes, routingStatusRes].find(r => r.rateLimited)
+  if (rateLimitedFirst && !netInfoRes.data && !prefixOverviewRes.data && !routingStatusRes.data) {
+    throwRipeStatError('prefix-overview', rateLimitedFirst, 10000)
+  }
+
+  const netInfo = netInfoRes.data
+  const prefixOverview = prefixOverviewRes.data
+  const routingStatus = routingStatusRes.data
+
   if (!netInfo && !prefixOverview && !routingStatus) {
-    throw createError({ statusCode: 502, statusMessage: 'RIPEstat BGP lookup failed.' })
+    throwRipeStatError('prefix-overview', prefixOverviewRes, 10000)
+  }
+
+  let abuseData: RipeAbuseContact | null = null
+  let relatedData: RipeRelatedPrefixes | null = null
+  if (!rateLimitedFirst) {
+    const [abuseRes, relatedRes] = await Promise.all([
+      fetchRipeStatDetailed<RipeAbuseContact>('abuse-contact-finder', { resource }, 10000),
+      fetchRipeStatDetailed<RipeRelatedPrefixes>('related-prefixes', { resource }, 10000),
+    ])
+    abuseData = abuseRes.data
+    relatedData = relatedRes.data
   }
 
   const coveringPrefix = netInfo?.prefix || prefixOverview?.resource || (kind === 'prefix' ? resource : null)
@@ -508,28 +687,33 @@ async function lookupIpOrPrefix(rawQuery: string, resource: string, kind: 'ip' |
     }))
   }
 
-  const rpkiTargets = coveringPrefix ? origins.slice(0, MAX_RPKI_CHECKS) : []
-  const rpki = await Promise.all(
-    rpkiTargets.map(async (origin): Promise<BgpRpkiEntry> => {
-      const asnDigits = origin.asn.replace(/^AS/i, '')
-      const res = await fetchRipeStat<RipeRpkiValidation>('rpki-validation', {
-        resource: asnDigits,
-        prefix: coveringPrefix!,
-      }).catch(() => null)
+  const rpkiTargets = coveringPrefix && !rateLimitedFirst ? origins.slice(0, MAX_RPKI_CHECKS) : []
+  const rpki: BgpRpkiEntry[] = []
+  for (let i = 0; i < rpkiTargets.length; i += 2) {
+    const batch = rpkiTargets.slice(i, i + 2)
+    const entries = await Promise.all(
+      batch.map(async (origin): Promise<BgpRpkiEntry> => {
+        const asnDigits = origin.asn.replace(/^AS/i, '')
+        const res = await fetchRipeStat<RipeRpkiValidation>('rpki-validation', {
+          resource: asnDigits,
+          prefix: coveringPrefix!,
+        }, 10000)
 
-      return {
-        asn: origin.asn,
-        prefix: coveringPrefix!,
-        status: res?.status || 'unknown',
-        roas: (res?.validating_roas || []).slice(0, 8).map(roa => ({
-          origin: roa.origin ? (roa.origin.toUpperCase().startsWith('AS') ? roa.origin.toUpperCase() : `AS${roa.origin}`) : 'Unknown',
-          prefix: roa.prefix || '',
-          maxLength: typeof roa.max_length === 'number' ? roa.max_length : null,
-          validity: roa.validity || 'unknown',
-        })),
-      }
-    }),
-  )
+        return {
+          asn: origin.asn,
+          prefix: coveringPrefix!,
+          status: res?.status || 'unknown',
+          roas: (res?.validating_roas || []).slice(0, 8).map(roa => ({
+            origin: roa.origin ? (roa.origin.toUpperCase().startsWith('AS') ? roa.origin.toUpperCase() : `AS${roa.origin}`) : 'Unknown',
+            prefix: roa.prefix || '',
+            maxLength: typeof roa.max_length === 'number' ? roa.max_length : null,
+            validity: roa.validity || 'unknown',
+          })),
+        }
+      }),
+    )
+    rpki.push(...entries)
+  }
 
   const visibility: BgpVisibility | null = routingStatus?.visibility
     ? {
@@ -568,11 +752,135 @@ async function lookupIpOrPrefix(rawQuery: string, resource: string, kind: 'ip' |
   }
 }
 
-async function lookupLookingGlass(resource: string): Promise<BgpLookingGlassResult> {
-  const data = await fetchRipeStat<RipeLookingGlass>('looking-glass', { resource }, 8000)
-  if (!data) {
-    throw createError({ statusCode: 502, statusMessage: 'RIPEstat Looking Glass query failed.' })
+async function buildAsnNameMap(routes: BgpLookingGlassRoute[], peeringDbApiKey: string): Promise<Record<string, string>> {
+  // Collect unique numeric ASNs observed across paths (prioritize right-to-left: origins & immediate upstreams).
+  const asnFreq = new Map<number, number>()
+  for (const route of routes) {
+    const w = route.weight ?? 1
+    for (let i = route.asPath.length - 1; i >= 0; i--) {
+      const token = route.asPath[i]!
+      if (!/^\d+$/.test(token)) continue
+      const num = Number(token)
+      if (Number.isSafeInteger(num) && num >= 1 && num <= MAX_ASN) {
+        asnFreq.set(num, (asnFreq.get(num) ?? 0) + w)
+      }
+    }
   }
+  const topGraphAsns = Array.from(asnFreq.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 60)
+    .map(([asn]) => asn)
+  const nameMap = await fetchPeeringDbNames(topGraphAsns, peeringDbApiKey, 60)
+  const asnNames: Record<string, string> = {}
+  nameMap.forEach((name, num) => {
+    asnNames[`AS${num}`] = name
+  })
+  return asnNames
+}
+
+function formatBgpStateCommunities(raw: RipeBgpStateRoute['community']): string[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map(item => Array.isArray(item) ? item.join(':') : String(item))
+    .map(s => s.trim())
+    .filter(Boolean)
+}
+
+async function buildBgpStateResult(resource: string, resourceParam: string, peeringDbApiKey: string, fallbackPrefix?: string): Promise<BgpLookingGlassResult> {
+  const timeoutMs = 12000
+  const result = await fetchRipeStatDetailed<RipeBgpState>('bgp-state', { resource: resourceParam }, timeoutMs)
+  if (!result.data) {
+    throwRipeStatError('bgp-state', result, timeoutMs)
+  }
+  const data = result.data
+
+  const rawRoutes = Array.isArray(data.bgp_state) ? data.bgp_state : []
+  const rrcSet = new Set<string>()
+  const uniquePaths = new Map<string, { route: BgpLookingGlassRoute; count: number }>()
+
+  for (const entry of rawRoutes) {
+    const pathTokens = Array.isArray(entry.path)
+      ? entry.path.map(v => String(v).trim()).filter(Boolean)
+      : []
+    if (!pathTokens.length) continue
+
+    const sourceId = entry.source_id?.trim() || 'RIS'
+    const dashIdx = sourceId.indexOf('-')
+    const rrcCode = dashIdx > 0 ? `RRC${sourceId.slice(0, dashIdx).padStart(2, '0')}` : 'RIS'
+    const peerIp = dashIdx > 0 ? sourceId.slice(dashIdx + 1) : sourceId
+    rrcSet.add(rrcCode)
+
+    const dedupKey = pathTokens.join(' ')
+    const existing = uniquePaths.get(dedupKey)
+    if (existing) {
+      existing.count++
+      continue
+    }
+
+    const originToken = pathTokens[pathTokens.length - 1]
+    uniquePaths.set(dedupKey, {
+      count: 1,
+      route: {
+        rrc: rrcCode,
+        location: rrcCode,
+        peer: peerIp,
+        asnOrigin: originToken && /^\d+$/.test(originToken) ? `AS${originToken}` : null,
+        asPath: pathTokens,
+        communities: formatBgpStateCommunities(entry.community),
+        largeCommunities: [],
+        origin: null,
+        nextHop: null,
+        prefix: entry.target_prefix?.trim() || fallbackPrefix || resource,
+        lastUpdated: data.query_time?.trim() || null,
+        weight: 1,
+      },
+    })
+  }
+
+  // Keep the most widely observed distinct AS paths with accurate sighting weights.
+  const ranked = Array.from(uniquePaths.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, MAX_LG_ROUTES)
+    .map(item => ({ ...item.route, weight: item.count }))
+
+  const asnNames = await buildAsnNameMap(ranked, peeringDbApiKey)
+
+  return {
+    kind: 'lg',
+    source: 'bgp-state',
+    resource,
+    rrcCount: rrcSet.size,
+    peerCount: rawRoutes.length,
+    uniquePathCount: uniquePaths.size,
+    routes: ranked,
+    asnNames,
+    truncated: uniquePaths.size > ranked.length,
+  }
+}
+
+async function lookupAsnPaths(asnResource: string, asnDigits: string, peeringDbApiKey: string): Promise<BgpLookingGlassResult> {
+  return buildBgpStateResult(asnResource, asnDigits, peeringDbApiKey)
+}
+
+async function lookupLookingGlass(resource: string, peeringDbApiKey: string): Promise<BgpLookingGlassResult> {
+  const timeoutMs = 12000
+  const result = await fetchRipeStatDetailed<RipeLookingGlass>('looking-glass', { resource }, timeoutMs)
+  if (!result.data) {
+    // Do not issue a second request when RIPEstat explicitly rate-limited us.
+    if (result.rateLimited) {
+      throwRipeStatError('looking-glass', result, timeoutMs)
+    }
+    // Fall back to the lighter bgp-state endpoint on timeout / 5xx.
+    try {
+      return await buildBgpStateResult(resource, resource, peeringDbApiKey, resource)
+    } catch (fallbackErr) {
+      if (fallbackErr && typeof fallbackErr === 'object' && 'statusCode' in fallbackErr) {
+        throw fallbackErr
+      }
+      throwRipeStatError('looking-glass', result, timeoutMs)
+    }
+  }
+  const data = result.data
 
   const rrcs = Array.isArray(data.rrcs) ? data.rrcs : []
   const buckets = rrcs
@@ -615,30 +923,11 @@ async function lookupLookingGlass(resource: string): Promise<BgpLookingGlassResu
     round++
   }
 
-  // Collect unique numeric ASNs observed across paths (prioritize right-to-left: origins & immediate upstreams).
-  const asnFreq = new Map<number, number>()
-  for (const route of routes) {
-    for (let i = route.asPath.length - 1; i >= 0; i--) {
-      const token = route.asPath[i]!
-      if (!/^\d+$/.test(token)) continue
-      const num = Number(token)
-      if (Number.isSafeInteger(num) && num >= 1 && num <= MAX_ASN) {
-        asnFreq.set(num, (asnFreq.get(num) ?? 0) + 1)
-      }
-    }
-  }
-  const topGraphAsns = Array.from(asnFreq.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 60)
-    .map(([asn]) => asn)
-  const nameMap = await fetchPeeringDbNames(topGraphAsns, 60)
-  const asnNames: Record<string, string> = {}
-  nameMap.forEach((name, num) => {
-    asnNames[`AS${num}`] = name
-  })
+  const asnNames = await buildAsnNameMap(routes, peeringDbApiKey)
 
   return {
     kind: 'lg',
+    source: 'looking-glass',
     resource,
     rrcCount: buckets.length,
     peerCount: totalPeers,
@@ -649,10 +938,12 @@ async function lookupLookingGlass(resource: string): Promise<BgpLookingGlassResu
 }
 
 async function lookupWhois(resource: string): Promise<BgpWhoisResult> {
-  const data = await fetchRipeStat<RipeWhois>('whois', { resource }, 7000)
-  if (!data) {
-    throw createError({ statusCode: 502, statusMessage: 'RIPEstat WHOIS query failed.' })
+  const timeoutMs = 10000
+  const result = await fetchRipeStatDetailed<RipeWhois>('whois', { resource }, timeoutMs)
+  if (!result.data) {
+    throwRipeStatError('whois', result, timeoutMs)
   }
+  const data = result.data
 
   return {
     kind: 'whois',
@@ -664,10 +955,12 @@ async function lookupWhois(resource: string): Promise<BgpWhoisResult> {
 }
 
 async function lookupConsistency(asnResource: string): Promise<BgpConsistencyResult> {
-  const data = await fetchRipeStat<RipeConsistency>('as-routing-consistency', { resource: asnResource }, 8000)
-  if (!data) {
-    throw createError({ statusCode: 502, statusMessage: 'RIPEstat IRR consistency query failed.' })
+  const timeoutMs = 12000
+  const result = await fetchRipeStatDetailed<RipeConsistency>('as-routing-consistency', { resource: asnResource }, timeoutMs)
+  if (!result.data) {
+    throwRipeStatError('as-routing-consistency', result, timeoutMs)
   }
+  const data = result.data
 
   const all: BgpConsistencyPrefix[] = (Array.isArray(data.prefixes) ? data.prefixes : [])
     .filter(item => Boolean(item?.prefix))
@@ -701,7 +994,8 @@ async function lookupConsistency(asnResource: string): Promise<BgpConsistencyRes
 }
 
 export default defineEventHandler(async (event): Promise<BgpViewResponse> => {
-  setResponseHeader(event, 'Cache-Control', 'public, max-age=300')
+  const config = useRuntimeConfig(event)
+  const peeringDbApiKey = typeof config.peeringDbApiKey === 'string' ? config.peeringDbApiKey.trim() : ''
 
   const query = getQuery(event)
   const raw = typeof query.query === 'string' ? query.query.trim() : ''
@@ -711,6 +1005,11 @@ export default defineEventHandler(async (event): Promise<BgpViewResponse> => {
     throw createError({ statusCode: 400, statusMessage: 'Enter an IP address, CIDR prefix, or ASN.' })
   }
 
+  const allowedViews = new Set(['overview', 'lg', 'whois', 'consistency', 'paths'])
+  const normalizedView = allowedViews.has(view) ? view : 'overview'
+  const ttlSeconds = getCacheTtlSeconds(normalizedView)
+  setResponseHeader(event, 'Cache-Control', `public, max-age=300, s-maxage=${ttlSeconds}`)
+
   const asnMatch = raw.match(ASN_RE)
   if (asnMatch) {
     const asnNumber = Number(asnMatch[1])
@@ -718,12 +1017,26 @@ export default defineEventHandler(async (event): Promise<BgpViewResponse> => {
       throw createError({ statusCode: 400, statusMessage: 'ASN must be between 1 and 4294967295.' })
     }
     const asnResource = `AS${asnNumber}`
-    if (view === 'whois') return lookupWhois(asnResource)
-    if (view === 'consistency') return lookupConsistency(asnResource)
-    if (view === 'lg') {
+    if (normalizedView === 'lg') {
       throw createError({ statusCode: 400, statusMessage: 'Looking Glass AS paths require an IP address or CIDR prefix.' })
     }
-    return lookupAsn(asnNumber, raw)
+
+    const cacheKey = buildCacheKey(asnResource, normalizedView)
+    const cached = await readCachedResponse(cacheKey)
+    if (cached) {
+      setResponseHeader(event, 'X-BGP-Cache', 'HIT')
+      return cached
+    }
+
+    let payload: BgpViewResponse
+    if (normalizedView === 'whois') payload = await lookupWhois(asnResource)
+    else if (normalizedView === 'consistency') payload = await lookupConsistency(asnResource)
+    else if (normalizedView === 'paths') payload = await lookupAsnPaths(asnResource, String(asnNumber), peeringDbApiKey)
+    else payload = await lookupAsn(asnNumber, raw, peeringDbApiKey)
+
+    writeCachedResponse(event, cacheKey, payload, ttlSeconds)
+    setResponseHeader(event, 'X-BGP-Cache', 'MISS')
+    return payload
   }
 
   const cidr = parseCidr(raw)
@@ -732,24 +1045,50 @@ export default defineEventHandler(async (event): Promise<BgpViewResponse> => {
       throw createError({ statusCode: 400, statusMessage: 'Only public IP prefixes can be queried in BGP.' })
     }
     const resource = `${cidr.ip}/${cidr.prefix}`
-    if (view === 'lg') return lookupLookingGlass(resource)
-    if (view === 'whois') return lookupWhois(resource)
-    if (view === 'consistency') {
+    if (normalizedView === 'consistency') {
       throw createError({ statusCode: 400, statusMessage: 'IRR routing consistency requires an ASN.' })
     }
-    return lookupIpOrPrefix(raw, resource, 'prefix', cidr.ip)
+
+    const cacheKey = buildCacheKey(resource, normalizedView)
+    const cached = await readCachedResponse(cacheKey)
+    if (cached) {
+      setResponseHeader(event, 'X-BGP-Cache', 'HIT')
+      return cached
+    }
+
+    let payload: BgpViewResponse
+    if (normalizedView === 'lg') payload = await lookupLookingGlass(resource, peeringDbApiKey)
+    else if (normalizedView === 'whois') payload = await lookupWhois(resource)
+    else payload = await lookupIpOrPrefix(raw, resource, 'prefix', cidr.ip)
+
+    writeCachedResponse(event, cacheKey, payload, ttlSeconds)
+    setResponseHeader(event, 'X-BGP-Cache', 'MISS')
+    return payload
   }
 
   if (isValidIp(raw)) {
     if (!isPublicIp(raw)) {
       throw createError({ statusCode: 400, statusMessage: 'Only public IP addresses can be queried in BGP.' })
     }
-    if (view === 'lg') return lookupLookingGlass(raw)
-    if (view === 'whois') return lookupWhois(raw)
-    if (view === 'consistency') {
+    if (normalizedView === 'consistency') {
       throw createError({ statusCode: 400, statusMessage: 'IRR routing consistency requires an ASN.' })
     }
-    return lookupIpOrPrefix(raw, raw, 'ip', raw)
+
+    const cacheKey = buildCacheKey(raw, normalizedView)
+    const cached = await readCachedResponse(cacheKey)
+    if (cached) {
+      setResponseHeader(event, 'X-BGP-Cache', 'HIT')
+      return cached
+    }
+
+    let payload: BgpViewResponse
+    if (normalizedView === 'lg') payload = await lookupLookingGlass(raw, peeringDbApiKey)
+    else if (normalizedView === 'whois') payload = await lookupWhois(raw)
+    else payload = await lookupIpOrPrefix(raw, raw, 'ip', raw)
+
+    writeCachedResponse(event, cacheKey, payload, ttlSeconds)
+    setResponseHeader(event, 'X-BGP-Cache', 'MISS')
+    return payload
   }
 
   throw createError({

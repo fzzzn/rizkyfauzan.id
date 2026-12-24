@@ -142,13 +142,16 @@ export interface BgpLookingGlassRoute {
   nextHop: string | null
   prefix: string
   lastUpdated: string | null
+  weight?: number
 }
 
 export interface BgpLookingGlassResult {
   kind: 'lg'
+  source?: 'looking-glass' | 'bgp-state'
   resource: string
   rrcCount: number
   peerCount: number
+  uniquePathCount?: number
   routes: BgpLookingGlassRoute[]
   asnNames: Record<string, string>
   truncated: boolean

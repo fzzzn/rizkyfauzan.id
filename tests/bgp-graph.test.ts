@@ -168,6 +168,18 @@ describe('app/utils/bgp-graph', () => {
     assert.equal(byId.get('AS174')?.kind, 'tier1')
     assert.ok(byId.get('AS63859')!.column < byId.get('AS23947')!.column)
     assert.ok(byId.get('AS23947')!.column < byId.get('AS174')!.column)
+
+    // Duplicate neighbour present in both left and right must resolve to one direction only.
+    const dupGraph = buildAsnGraph({
+      ...asnData,
+      neighbours: {
+        left: [{ asn: 'AS55701', holder: 'PeerA', type: 'left', power: 5, v4Peers: 3, v6Peers: 2 }],
+        right: [{ asn: 'AS55701', holder: 'PeerA', type: 'right', power: 20, v4Peers: 10, v6Peers: 10 }],
+        uncertain: [],
+      },
+    })
+    assert.equal(dupGraph.edges.filter(e => e.from === 'AS23947' && e.to === 'AS55701').length, 0)
+    assert.equal(dupGraph.edges.filter(e => e.from === 'AS55701' && e.to === 'AS23947').length, 1)
   })
 
   it('trims paths beyond Tier 1, hides dead-end collector peers, and drops orphans', () => {
@@ -232,5 +244,64 @@ describe('app/utils/bgp-graph', () => {
     )
     assert.equal(pruned.nodes.some(n => n.id === 'AS174'), false)
     assert.deepEqual(pruned.nodes.map(n => n.id), ['AS141968'])
+    assert.equal(pruned.paths.length, 0)
+  })
+
+  it('aggregates observed end-to-end paths with weights, collectors, prefixes, and focusAsn', () => {
+    const routes: BgpLookingGlassRoute[] = [
+      {
+        rrc: 'RRC00',
+        location: 'AMS',
+        peer: '198.51.100.1',
+        asnOrigin: 'AS153871',
+        asPath: ['7018', '174', '141968', '153871'],
+        communities: [],
+        largeCommunities: [],
+        origin: 'IGP',
+        nextHop: null,
+        prefix: '103.10.1.0/24',
+        lastUpdated: null,
+        weight: 5,
+      },
+      {
+        rrc: 'RRC01',
+        location: 'LON',
+        peer: '198.51.100.2',
+        asnOrigin: 'AS153871',
+        asPath: ['7018', '174', '141968', '153871'],
+        communities: [],
+        largeCommunities: [],
+        origin: 'IGP',
+        nextHop: null,
+        prefix: '103.10.2.0/24',
+        lastUpdated: null,
+        weight: 3,
+      },
+      {
+        rrc: 'RRC03',
+        location: 'AMS',
+        peer: '198.51.100.3',
+        asnOrigin: 'AS141968',
+        asPath: ['3356', '199524', '141968'],
+        communities: [],
+        largeCommunities: [],
+        origin: 'IGP',
+        nextHop: null,
+        prefix: '103.10.0.0/24',
+        lastUpdated: null,
+        weight: 12,
+      },
+    ]
+
+    const graph = buildPrefixGraph('AS141968', routes, {}, { focusAsn: 'AS141968' })
+    const focusNode = graph.nodes.find(n => n.id === 'AS141968')
+    assert.equal(focusNode?.isFocus, true)
+    assert.equal(graph.paths.length, 2)
+    assert.deepEqual(graph.paths[0]?.nodes, ['AS141968', 'AS199524', 'AS3356'])
+    assert.equal(graph.paths[0]?.count, 12)
+    assert.deepEqual(graph.paths[1]?.nodes, ['AS153871', 'AS141968', 'AS174', 'AS7018'])
+    assert.equal(graph.paths[1]?.count, 8)
+    assert.deepEqual(graph.paths[1]?.collectors, ['RRC00', 'RRC01'])
+    assert.deepEqual(graph.paths[1]?.prefixes, ['103.10.1.0/24', '103.10.2.0/24'])
   })
 })

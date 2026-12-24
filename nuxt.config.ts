@@ -66,6 +66,7 @@ export default defineNuxtConfig({
   runtimeConfig: {
     supabaseUrl: '',
     supabaseKey: '',
+    peeringDbApiKey: '',
   },
   nitro: {
     preset: "cloudflare_pages",

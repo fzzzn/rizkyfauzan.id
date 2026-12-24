@@ -16,6 +16,16 @@ export interface BgpGraphNode {
   column: number
   clickable: boolean
   pathCount: number
+  isFocus?: boolean
+}
+
+export interface BgpObservedPath {
+  id: string
+  nodes: string[]
+  edgeIds: string[]
+  count: number
+  collectors: string[]
+  prefixes: string[]
 }
 
 export interface BgpGraphEdge {
@@ -47,6 +57,7 @@ export interface BgpGraphOptions {
   minEdgeWeight?: number
   maxNodes?: number
   scaleEdgesByWeight?: boolean
+  focusAsn?: string
 }
 
 export interface BgpGraphLayout {
@@ -54,6 +65,7 @@ export interface BgpGraphLayout {
   nodes: BgpGraphNode[]
   edges: BgpGraphEdge[]
   clusters: BgpGraphCluster[]
+  paths: BgpObservedPath[]
   width: number
   height: number
   totalUniqueAsns: number
@@ -134,8 +146,9 @@ interface RawGraphInput {
   originIds: Set<string>
   nodeCounts: Map<string, number>
   edgeCounts: Map<string, number>
+  rawPaths: BgpObservedPath[]
   nameLookup: Record<string, string>
-  options: Required<BgpGraphOptions>
+  options: Required<Omit<BgpGraphOptions, 'focusAsn'>> & { focusAsn?: string }
 }
 
 function computeLayout(input: RawGraphInput): BgpGraphLayout {
@@ -380,6 +393,7 @@ function computeLayout(input: RawGraphInput): BgpGraphLayout {
       column: col,
       clickable: !isCollapsedIx && asnNumber !== null,
       pathCount: input.nodeCounts.get(id) ?? 0,
+      isFocus: Boolean(options.focusAsn && id === options.focusAsn),
     }
   }
 
@@ -492,11 +506,17 @@ function computeLayout(input: RawGraphInput): BgpGraphLayout {
     })
     .filter((e): e is BgpGraphEdge => Boolean(e))
 
+  const activeEdgeIds = new Set(edges.map(e => e.id))
+  const paths = input.rawPaths
+    .filter(p => p.nodes.every(n => nodesMap.has(n)) && p.edgeIds.every(eid => activeEdgeIds.has(eid)))
+    .sort((a, b) => b.count - a.count)
+
   return {
     title,
     nodes: allNodes,
     edges,
     clusters,
+    paths,
     width: Math.ceil(maxRight + CANVAS_PAD_X),
     height: Math.ceil(maxBottom + CANVAS_PAD_BOTTOM),
     totalUniqueAsns: allUniqueAsns.size,
@@ -511,19 +531,21 @@ export function buildPrefixGraph(
   asnNames: Record<string, string> = {},
   userOptions: BgpGraphOptions = {},
 ): BgpGraphLayout {
-  const options: Required<BgpGraphOptions> = {
+  const options: RawGraphInput['options'] = {
     collapseIxRs: userOptions.collapseIxRs ?? true,
     stopAtTier1: userOptions.stopAtTier1 ?? true,
     hideDeadEndPeers: userOptions.hideDeadEndPeers ?? true,
     minEdgeWeight: userOptions.minEdgeWeight ?? 1,
     maxNodes: userOptions.maxNodes ?? 35,
     scaleEdgesByWeight: userOptions.scaleEdgesByWeight ?? true,
+    focusAsn: userOptions.focusAsn,
   }
 
   const nodeIds = new Set<string>()
   const originIds = new Set<string>()
   const nodeCounts = new Map<string, number>()
   const edgeCounts = new Map<string, number>()
+  const pathAgg = new Map<string, { nodes: string[]; edgeIds: string[]; count: number; collectors: Set<string>; prefixes: Set<string> }>()
 
   const isTier1Id = (id: string) => {
     if (!id.startsWith('AS')) return false
@@ -536,7 +558,7 @@ export function buildPrefixGraph(
   }
 
   // First normalize & reverse all paths: Origin -> ... -> Upstream -> Tier 1 / IX.
-  const normalizedPaths: Array<{ path: string[]; reachesCore: boolean }> = []
+  const normalizedPaths: Array<{ path: string[]; reachesCore: boolean; weight: number; rrc: string; prefix: string }> = []
   let anyReachesCore = false
 
   for (const route of routes) {
@@ -577,26 +599,62 @@ export function buildPrefixGraph(
     }
 
     if (reachesCore) anyReachesCore = true
-    if (trimmed.length) normalizedPaths.push({ path: trimmed, reachesCore })
+    if (trimmed.length) {
+      normalizedPaths.push({
+        path: trimmed,
+        reachesCore,
+        weight: route.weight ?? 1,
+        rrc: route.rrc,
+        prefix: route.prefix,
+      })
+    }
   }
 
   for (const entry of normalizedPaths) {
     // Only filter out non-core leaf peers when at least one path reaches Tier 1 / IX RS.
     if (options.hideDeadEndPeers && anyReachesCore && !entry.reachesCore) continue
     const path = entry.path
+    const w = entry.weight
     originIds.add(path[0]!)
+    const edgeIds: string[] = []
     for (const id of path) {
       nodeIds.add(id)
-      nodeCounts.set(id, (nodeCounts.get(id) ?? 0) + 1)
+      nodeCounts.set(id, (nodeCounts.get(id) ?? 0) + w)
     }
     for (let i = 0; i < path.length - 1; i++) {
       const from = path[i]!
       const to = path[i + 1]!
       if (from === to) continue
       const key = `${from}->${to}`
-      edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + 1)
+      edgeIds.push(key)
+      edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + w)
+    }
+
+    const pathKey = path.join('->')
+    const existing = pathAgg.get(pathKey)
+    if (existing) {
+      existing.count += w
+      if (entry.rrc) existing.collectors.add(entry.rrc)
+      if (entry.prefix) existing.prefixes.add(entry.prefix)
+    } else {
+      pathAgg.set(pathKey, {
+        nodes: path,
+        edgeIds,
+        count: w,
+        collectors: new Set(entry.rrc ? [entry.rrc] : []),
+        prefixes: new Set(entry.prefix ? [entry.prefix] : []),
+      })
     }
   }
+
+  const rawPaths: BgpObservedPath[] = Array.from(pathAgg.entries()).map(([id, agg]) => ({
+    id,
+    nodes: agg.nodes,
+    edgeIds: agg.edgeIds,
+    count: agg.count,
+    collectors: Array.from(agg.collectors).sort(),
+    prefixes: Array.from(agg.prefixes).slice(0, 4),
+  }))
 
   return computeLayout({
     title: `Realtime Data (${resource})`,
@@ -604,6 +662,7 @@ export function buildPrefixGraph(
     originIds,
     nodeCounts,
     edgeCounts,
+    rawPaths,
     nameLookup: asnNames,
     options,
   })
@@ -613,42 +672,71 @@ export function buildAsnGraph(
   data: BgpAsnResult,
   userOptions: BgpGraphOptions = {},
 ): BgpGraphLayout {
-  const options: Required<BgpGraphOptions> = {
+  const options: RawGraphInput['options'] = {
     collapseIxRs: userOptions.collapseIxRs ?? true,
     stopAtTier1: userOptions.stopAtTier1 ?? false,
     hideDeadEndPeers: userOptions.hideDeadEndPeers ?? false,
     minEdgeWeight: userOptions.minEdgeWeight ?? 1,
     maxNodes: userOptions.maxNodes ?? 35,
     scaleEdgesByWeight: userOptions.scaleEdgesByWeight ?? true,
+    focusAsn: data.asn,
   }
 
   const nodeIds = new Set<string>([data.asn])
   const originIds = new Set<string>([data.asn])
   const nodeCounts = new Map<string, number>([[data.asn, 1_000]])
   const edgeCounts = new Map<string, number>()
+  const rawPaths: BgpObservedPath[] = []
   const nameLookup: Record<string, string> = {}
   if (data.holder) nameLookup[data.asn] = data.holder
 
   const registerNeighbour = (n: { asn: string; holder: string | null; power: number }, direction: 'left' | 'right') => {
     const num = Number(n.asn.replace(/^AS/i, ''))
     const id = options.collapseIxRs && IX_RS_ASNS[num] ? 'IX_RS' : n.asn
+    const w = Math.max(1, n.power)
     nodeIds.add(id)
-    nodeCounts.set(id, (nodeCounts.get(id) ?? 0) + Math.max(1, n.power))
+    nodeCounts.set(id, (nodeCounts.get(id) ?? 0) + w)
     if (n.holder && id !== 'IX_RS') nameLookup[id] = n.holder
-    const key = direction === 'left' ? `${data.asn}->${id}` : `${id}->${data.asn}`
-    edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + Math.max(1, n.power))
+    const from = direction === 'left' ? data.asn : id
+    const to = direction === 'left' ? id : data.asn
+    const key = `${from}->${to}`
+    edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + w)
+    rawPaths.push({
+      id: key,
+      nodes: [from, to],
+      edgeIds: [key],
+      count: w,
+      collectors: [],
+      prefixes: [],
+    })
   }
 
-  // Upstreams (left in RIPEstat) flow right from the queried ASN toward Tier 1.
-  for (const n of data.neighbours.left.slice(0, 18)) {
-    registerNeighbour(n, 'left')
+  // Deduplicate ASNs appearing in both left/uncertain and right by higher power
+  // so no backward edge curves through the Origins column.
+  const bestDirection = new Map<string, { direction: 'left' | 'right'; power: number }>()
+  const consider = (asn: string, direction: 'left' | 'right', power: number) => {
+    const cur = bestDirection.get(asn)
+    if (!cur || power > cur.power) {
+      bestDirection.set(asn, { direction, power })
+    }
   }
-  // Peers/uncertain also connect as adjacent upstreams so the queried ASN stays centered/anchored cleanly.
-  for (const n of data.neighbours.uncertain.slice(0, 6)) {
-    registerNeighbour(n, 'left')
+  const leftList = data.neighbours.left.slice(0, 18)
+  const uncertainList = data.neighbours.uncertain.slice(0, 6)
+  const rightList = data.neighbours.right.slice(0, 10)
+  for (const n of leftList) consider(n.asn, 'left', n.power)
+  for (const n of uncertainList) consider(n.asn, 'left', n.power)
+  for (const n of rightList) consider(n.asn, 'right', n.power)
+
+  // Upstreams (left in RIPEstat) and uncertain peers flow right from the queried ASN toward Tier 1.
+  for (const n of leftList) {
+    if (bestDirection.get(n.asn)?.direction === 'left') registerNeighbour(n, 'left')
+  }
+  for (const n of uncertainList) {
+    if (bestDirection.get(n.asn)?.direction === 'left') registerNeighbour(n, 'left')
   }
   // Downstreams (right in RIPEstat) originate toward the queried ASN.
-  for (const n of data.neighbours.right.slice(0, 10)) {
+  for (const n of rightList) {
+    if (bestDirection.get(n.asn)?.direction !== 'right') continue
     const num = Number(n.asn.replace(/^AS/i, ''))
     if (!options.collapseIxRs || !IX_RS_ASNS[num]) {
       originIds.add(n.asn)
@@ -666,6 +754,7 @@ export function buildAsnGraph(
     originIds,
     nodeCounts,
     edgeCounts,
+    rawPaths,
     nameLookup,
     options,
   })

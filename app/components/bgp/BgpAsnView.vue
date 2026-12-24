@@ -253,16 +253,122 @@
 
         <!-- Connectivity Graph Tab -->
         <div v-else-if="activeTab === 'connectivity'" class="space-y-4">
-            <div v-if="!data.neighboursLoaded" class="p-4 rounded-lg border border-border bg-bg/40 text-sm text-muted flex flex-wrap items-center justify-between gap-2">
-                <span>AS neighbour data did not load from RIPEstat.</span>
-                <button type="button" class="text-xs font-mono font-semibold text-fg underline underline-offset-2 cursor-pointer" @click="$emit('retry')">Retry</button>
+            <!-- Map View / Prefix Picker (bgp.tools style) -->
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2 p-3 rounded-lg border border-border bg-bg/40">
+                <label for="bgp-asn-prefix-picker" class="text-xs font-mono uppercase tracking-wider text-muted shrink-0">
+                    Map View
+                </label>
+                <div class="flex flex-1 min-w-0 items-center gap-1.5">
+                    <button
+                        type="button"
+                        :disabled="pickerIndex <= 0"
+                        aria-label="Previous connectivity map"
+                        class="px-2.5 py-1.5 min-h-[44px] sm:min-h-0 rounded-md border border-border bg-surface text-xs font-mono text-fg hover:bg-fg/5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                        @click="stepPrefix(-1)">
+                        ←
+                    </button>
+                    <select
+                        id="bgp-asn-prefix-picker"
+                        v-model="selectedMapPrefix"
+                        class="flex-1 min-w-0 px-3 py-1.5 min-h-[44px] sm:min-h-0 rounded-md border border-border bg-surface text-fg font-mono text-xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-inverse-bg">
+                        <option :value="PATHS_VIEW">All prefixes ({{ data.asn }} live AS paths)</option>
+                        <option :value="NEIGHBOURS_VIEW">1-hop neighbours (RIPEstat summary)</option>
+                        <optgroup v-if="ipv4Prefixes.length" :label="`IPv4 Prefixes (${ipv4Prefixes.length})`">
+                            <option v-for="p in ipv4Prefixes" :key="p.prefix" :value="p.prefix">
+                                {{ p.prefix }}
+                            </option>
+                        </optgroup>
+                        <optgroup v-if="ipv6Prefixes.length" :label="`IPv6 Prefixes (${ipv6Prefixes.length})`">
+                            <option v-for="p in ipv6Prefixes" :key="p.prefix" :value="p.prefix">
+                                {{ p.prefix }}
+                            </option>
+                        </optgroup>
+                    </select>
+                    <button
+                        type="button"
+                        :disabled="pickerIndex >= pickerChoices.length - 1"
+                        aria-label="Next connectivity map"
+                        class="px-2.5 py-1.5 min-h-[44px] sm:min-h-0 rounded-md border border-border bg-surface text-xs font-mono text-fg hover:bg-fg/5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                        @click="stepPrefix(1)">
+                        →
+                    </button>
+                </div>
+                <button
+                    v-if="isSpecificPrefixSelected"
+                    type="button"
+                    class="px-3 py-1.5 min-h-[44px] sm:min-h-0 rounded-md border border-border bg-inverse-bg text-inverse-fg text-xs font-mono font-semibold hover:opacity-80 transition-opacity cursor-pointer shrink-0"
+                    @click="$emit('select', selectedMapPrefix)">
+                    Inspect prefix →
+                </button>
             </div>
-            <BgpConnectivityGraph
-                v-else
-                mode="asn"
-                :resource="data.asn"
-                :asn-data="data"
-                @select="$emit('select', $event)" />
+
+            <!-- Live Multi-Hop AS Paths Map (All prefixes via bgp-state) -->
+            <template v-if="selectedMapPrefix === PATHS_VIEW">
+                <div v-if="asnPathsLoading" class="p-6 text-center text-sm font-mono text-muted rounded-lg border border-border bg-bg/40">
+                    Fetching live end-to-end AS paths for {{ data.asn }} via RIPEstat bgp-state...
+                </div>
+                <div v-else-if="asnPathsError" role="alert" class="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-sm text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2">
+                    <span>{{ asnPathsError }}</span>
+                    <div class="flex items-center gap-3">
+                        <button type="button" class="underline cursor-pointer text-xs font-mono" @click="loadAsnPaths">Retry</button>
+                        <button type="button" class="underline cursor-pointer text-xs font-mono" @click="selectedMapPrefix = NEIGHBOURS_VIEW">1-hop view</button>
+                    </div>
+                </div>
+                <template v-else-if="asnPathsResult">
+                    <BgpConnectivityGraph
+                        v-if="asnPathsResult.routes.length"
+                        mode="prefix"
+                        :resource="data.asn"
+                        :routes="asnPathsResult.routes"
+                        :asn-names="asnPathsResult.asnNames"
+                        :focus-asn="data.asn"
+                        @select="$emit('select', $event)" />
+                    <div v-else class="p-4 rounded-lg border border-border bg-bg/40 text-sm text-muted flex flex-wrap items-center justify-between gap-2">
+                        <span>No live AS paths returned by RIPEstat bgp-state for {{ data.asn }}.</span>
+                        <button type="button" class="text-xs font-mono font-semibold text-fg underline underline-offset-2 cursor-pointer" @click="selectedMapPrefix = NEIGHBOURS_VIEW">Show 1-hop neighbours</button>
+                    </div>
+                    <p v-if="asnPathsResult.routes.length" class="text-xs font-mono text-muted">
+                        Aggregated {{ asnPathsResult.routes.length }}{{ asnPathsResult.truncated ? ` of ${asnPathsResult.uniquePathCount}` : '' }} unique AS paths from {{ asnPathsResult.peerCount }} RIS routes across {{ asnPathsResult.rrcCount }} collectors (bgp-state).
+                    </p>
+                </template>
+            </template>
+
+            <!-- 1-Hop Neighbours Summary Map -->
+            <template v-else-if="selectedMapPrefix === NEIGHBOURS_VIEW">
+                <div v-if="!data.neighboursLoaded" class="p-4 rounded-lg border border-border bg-bg/40 text-sm text-muted flex flex-wrap items-center justify-between gap-2">
+                    <span>AS neighbour data did not load from RIPEstat. Pick a prefix above or retry.</span>
+                    <button type="button" class="text-xs font-mono font-semibold text-fg underline underline-offset-2 cursor-pointer" @click="$emit('retry')">Retry</button>
+                </div>
+                <BgpConnectivityGraph
+                    v-else
+                    mode="asn"
+                    :resource="data.asn"
+                    :asn-data="data"
+                    @select="$emit('select', $event)" />
+            </template>
+
+            <!-- Selected Specific Prefix Connectivity Map -->
+            <template v-else>
+                <div v-if="prefixLgLoading" class="p-6 text-center text-sm font-mono text-muted rounded-lg border border-border bg-bg/40">
+                    Fetching live AS paths and building connectivity map for {{ selectedMapPrefix }}...
+                </div>
+                <div v-else-if="prefixLgError" role="alert" class="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-sm text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2">
+                    <span>{{ prefixLgError }}</span>
+                    <button type="button" class="underline cursor-pointer text-xs font-mono" @click="loadPrefixLg(selectedMapPrefix)">Retry</button>
+                </div>
+                <template v-else-if="activePrefixLg">
+                    <BgpConnectivityGraph
+                        mode="prefix"
+                        :resource="selectedMapPrefix"
+                        :routes="activePrefixLg.routes"
+                        :asn-names="activePrefixLg.asnNames"
+                        :focus-asn="data.asn"
+                        @select="$emit('select', $event)" />
+                    <p class="text-xs font-mono text-muted">
+                        Sampled {{ activePrefixLg.routes.length }}{{ activePrefixLg.truncated ? ` of ${activePrefixLg.peerCount}` : '' }} paths across {{ activePrefixLg.rrcCount }} RIS collectors.
+                    </p>
+                </template>
+            </template>
         </div>
 
         <!-- Prefixes Tab -->
@@ -502,7 +608,7 @@
 
 <script setup lang="ts">
 import BgpConnectivityGraph from '~/components/bgp/BgpConnectivityGraph.vue'
-import type { BgpAsnResult, BgpConsistencyResult, BgpWhoisResult } from '~~/shared/utils/bgp'
+import type { BgpAsnResult, BgpConsistencyResult, BgpLookingGlassResult, BgpWhoisResult } from '~~/shared/utils/bgp'
 import { buildBgpToolsExternalUrl, formatPortSpeed } from '~/utils/bgp-format'
 
 type AsnTab = 'overview' | 'connectivity' | 'prefixes' | 'peering' | 'consistency' | 'whois'
@@ -523,8 +629,20 @@ const activeTab = ref<AsnTab>('overview')
 const neighbourView = ref<'left' | 'right' | 'uncertain'>('left')
 const prefixFilter = ref('')
 const prefixFamilyFilter = ref<'all' | 'IPv4' | 'IPv6'>('all')
+const PATHS_VIEW = '__paths__'
+const NEIGHBOURS_VIEW = '__neighbours__'
+
 const ixpFilter = ref('')
 const mismatchOnly = ref(false)
+const selectedMapPrefix = ref(PATHS_VIEW)
+const asnPathsResult = ref<BgpLookingGlassResult | null>(null)
+const asnPathsLoading = ref(false)
+const asnPathsError = ref('')
+const prefixLgCache = ref<Record<string, BgpLookingGlassResult>>({})
+const prefixLgLoading = ref(false)
+const prefixLgError = ref('')
+let prefixLgSeq = 0
+let asnPathsSeq = 0
 
 const consistency = ref<BgpConsistencyResult | null>(null)
 const consistencyLoading = ref(false)
@@ -569,6 +687,94 @@ const filteredPrefixes = computed(() => {
         if (prefixFamilyFilter.value !== 'all' && item.family !== prefixFamilyFilter.value) return false
         return !q || item.prefix.toLowerCase().includes(q)
     })
+})
+
+const ipv4Prefixes = computed(() => props.data.prefixes.filter(p => p.family === 'IPv4'))
+const ipv6Prefixes = computed(() => props.data.prefixes.filter(p => p.family === 'IPv6'))
+const isSpecificPrefixSelected = computed(() =>
+    Boolean(selectedMapPrefix.value && selectedMapPrefix.value !== PATHS_VIEW && selectedMapPrefix.value !== NEIGHBOURS_VIEW),
+)
+const pickerChoices = computed(() => [
+    PATHS_VIEW,
+    NEIGHBOURS_VIEW,
+    ...ipv4Prefixes.value.map(p => p.prefix),
+    ...ipv6Prefixes.value.map(p => p.prefix),
+])
+const pickerIndex = computed(() => {
+    const idx = pickerChoices.value.indexOf(selectedMapPrefix.value)
+    return idx === -1 ? 0 : idx
+})
+const activePrefixLg = computed(() =>
+    isSpecificPrefixSelected.value ? (prefixLgCache.value[selectedMapPrefix.value] ?? null) : null,
+)
+
+const stepPrefix = (delta: number) => {
+    const nextIdx = pickerIndex.value + delta
+    const next = pickerChoices.value[nextIdx]
+    if (next !== undefined) {
+        selectedMapPrefix.value = next
+    }
+}
+
+const loadAsnPaths = async () => {
+    const seq = ++asnPathsSeq
+    asnPathsLoading.value = true
+    asnPathsError.value = ''
+    try {
+        const res = await $fetch<BgpLookingGlassResult>('/api/bgp', {
+            query: { query: props.data.asn, view: 'paths' },
+        })
+        if (seq !== asnPathsSeq) return
+        asnPathsResult.value = res
+    } catch (err) {
+        if (seq !== asnPathsSeq) return
+        asnPathsError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage || 'Could not load live AS paths.'
+    } finally {
+        if (seq === asnPathsSeq) {
+            asnPathsLoading.value = false
+        }
+    }
+}
+
+const loadPrefixLg = async (prefix: string) => {
+    if (!prefix || prefix === PATHS_VIEW || prefix === NEIGHBOURS_VIEW) return
+    if (prefixLgCache.value[prefix]) {
+        prefixLgError.value = ''
+        return
+    }
+    const seq = ++prefixLgSeq
+    prefixLgLoading.value = true
+    prefixLgError.value = ''
+    try {
+        const res = await $fetch<BgpLookingGlassResult>('/api/bgp', {
+            query: { query: prefix, view: 'lg' },
+        })
+        if (seq !== prefixLgSeq) return
+        prefixLgCache.value = { ...prefixLgCache.value, [prefix]: res }
+    } catch (err) {
+        if (seq !== prefixLgSeq) return
+        prefixLgError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage || 'Looking Glass query failed.'
+    } finally {
+        if (seq === prefixLgSeq) {
+            prefixLgLoading.value = false
+        }
+    }
+}
+
+watch(selectedMapPrefix, (val) => {
+    prefixLgError.value = ''
+    if (val === PATHS_VIEW) {
+        prefixLgSeq++
+        prefixLgLoading.value = false
+        if (!asnPathsResult.value && !asnPathsLoading.value && activeTab.value === 'connectivity') {
+            loadAsnPaths()
+        }
+    } else if (val === NEIGHBOURS_VIEW) {
+        prefixLgSeq++
+        prefixLgLoading.value = false
+    } else if (val) {
+        loadPrefixLg(val)
+    }
 })
 
 const filteredIxps = computed(() => {
@@ -617,7 +823,9 @@ const loadWhois = async () => {
 
 const switchTab = (tab: AsnTab) => {
     activeTab.value = tab
-    if (tab === 'consistency' && !consistency.value && !consistencyLoading.value) {
+    if (tab === 'connectivity' && selectedMapPrefix.value === PATHS_VIEW && !asnPathsResult.value && !asnPathsLoading.value) {
+        loadAsnPaths()
+    } else if (tab === 'consistency' && !consistency.value && !consistencyLoading.value) {
         loadConsistency()
     } else if (tab === 'whois' && !whois.value && !whoisLoading.value) {
         loadWhois()
@@ -631,6 +839,15 @@ watch(() => props.data.asn, () => {
     prefixFamilyFilter.value = 'all'
     ixpFilter.value = ''
     mismatchOnly.value = false
+    selectedMapPrefix.value = PATHS_VIEW
+    asnPathsResult.value = null
+    asnPathsError.value = ''
+    asnPathsLoading.value = false
+    asnPathsSeq++
+    prefixLgCache.value = {}
+    prefixLgError.value = ''
+    prefixLgLoading.value = false
+    prefixLgSeq++
     consistency.value = null
     consistencyError.value = ''
     whois.value = null
