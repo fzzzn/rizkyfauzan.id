@@ -1,10 +1,10 @@
 <template>
     <footer class="px-6 py-4 relative z-50">
         <div class="text-muted flex flex-col gap-4">
-            <!-- Main footer content -->
-            <div class="flex flex-col lg:flex-row lg:justify-between gap-2.5 lg:gap-6 items-center">
+            <!-- Main footer content: equal outer tracks on xl+ keep quote dead-center without overlap -->
+            <div class="flex flex-col lg:flex-row lg:justify-between xl:grid xl:grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] gap-2.5 lg:gap-6 items-center">
                 <!-- Navigation links -->
-                <nav aria-label="Footer navigation" class="flex flex-wrap items-center justify-center gap-3 shrink-0">
+                <nav aria-label="Footer navigation" class="flex flex-wrap items-center justify-center gap-3 shrink-0 xl:justify-self-start">
                     <NuxtLink
 v-for="item in menuItems" :key="item.menu" :to="item.href"
                         :target="item.external ? '_blank' : undefined"
@@ -16,12 +16,12 @@ v-for="item in menuItems" :key="item.menu" :to="item.href"
                 </nav>
 
                 <!-- Quote -->
-                <p class="text-sm italic text-center min-w-0 lg:flex-1">
+                <p class="text-sm italic text-center min-w-0 lg:flex-1 xl:flex-none xl:justify-self-center">
                     "{{ currentQuote }}"
                 </p>
 
                 <!-- Copyright -->
-                <p class="text-sm font-bold shrink-0">
+                <p class="text-sm font-bold shrink-0 xl:justify-self-end">
                     &copy;{{ new Date().getFullYear() }}
                 </p>
             </div>

@@ -10,6 +10,11 @@ interface DohAnswer {
 
 interface DohResponse {
   Status: number
+  TC?: boolean
+  RD?: boolean
+  RA?: boolean
+  AD?: boolean
+  CD?: boolean
   Answer?: DohAnswer[]
   Authority?: DohAnswer[]
 }
@@ -52,6 +57,13 @@ export default defineEventHandler(async (event) => {
       name,
       type,
       status: res.Status,
+      flags: {
+        tc: Boolean(res.TC),
+        rd: Boolean(res.RD),
+        ra: Boolean(res.RA),
+        ad: Boolean(res.AD),
+        cd: Boolean(res.CD),
+      },
       answers: res.Answer || [],
       authority: res.Authority || [],
     }

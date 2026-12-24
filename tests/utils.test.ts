@@ -23,6 +23,15 @@ import {
   getDiscordStatusText,
   getPrimaryActivity,
 } from '../app/utils/discord.ts'
+import {
+  extractRdapHost,
+  formatRelativeAge,
+  formatUtcTimestamp,
+  getDnsStatusLabel,
+  getDnssecAlgorithmLabel,
+  getDnssecDigestLabel,
+  getEppStatusDescription,
+} from '../app/utils/network-format.ts'
 
 describe('shared/utils/ip', () => {
   it('validates IPv4 octets strictly', () => {
@@ -155,5 +164,28 @@ describe('app/utils/discord', () => {
     assert.equal(getPrimaryActivity([custom]), custom)
     assert.equal(getPrimaryActivity([]), null)
     assert.equal(formatActivity(coding), 'Playing VS Code - Editing (rizkyfauzan.id)')
+  })
+})
+
+describe('app/utils/network-format', () => {
+  it('maps DNS RCODE, DNSSEC algorithm, digest, and EPP descriptions', () => {
+    assert.equal(getDnsStatusLabel(0), 'NOERROR')
+    assert.equal(getDnsStatusLabel(3), 'NXDOMAIN')
+    assert.equal(getDnsStatusLabel(99), 'RCODE_99')
+    assert.equal(getDnssecAlgorithmLabel(13), '13 (ECDSAP256SHA256)')
+    assert.equal(getDnssecAlgorithmLabel(250), '250')
+    assert.equal(getDnssecDigestLabel(2), '2 (SHA-256)')
+    assert.ok(getEppStatusDescription('client transfer prohibited')?.includes('Registrar'))
+    assert.equal(getEppStatusDescription('unknown-status'), null)
+  })
+
+  it('formats UTC timestamps, relative ages, and RDAP hosts', () => {
+    assert.equal(formatUtcTimestamp('2026-12-24T08:56:54Z'), '2026-12-24 08:56:54 UTC')
+    assert.equal(formatUtcTimestamp(null), 'Unavailable')
+    const now = Date.parse('2026-12-24T00:00:00Z')
+    assert.equal(formatRelativeAge('2024-12-01T00:00:00Z', 'past', now), '2y old')
+    assert.equal(formatRelativeAge('2027-12-01T00:00:00Z', 'future', now), 'expires in 11mo')
+    assert.equal(formatRelativeAge('2026-12-10T00:00:00Z', 'future', now), 'expired 14d ago')
+    assert.equal(extractRdapHost('https://rdap.pandi.id/rdap/domain/rizkyfauzan.id'), 'rdap.pandi.id')
   })
 })

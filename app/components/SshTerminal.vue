@@ -356,13 +356,19 @@ interface DnsRecord {
 
 interface WhoisApiResponse {
     domain: string
+    handle?: string | null
     registrar: string | null
+    registrarIds?: Array<{ type: string; identifier: string }>
+    abuseEmail?: string | null
+    abusePhone?: string | null
     status: string[]
     created: string | null
     updated: string | null
     expires: string | null
+    rdapUpdated?: string | null
     nameservers: string[]
     dnssec: boolean | null
+    dnssecDs?: Array<{ keyTag: number; algorithm: number; digestType: number; digest: string }>
 }
 
 const HISTORY_STORAGE_KEY = 'ssh-terminal-history'
@@ -1095,13 +1101,21 @@ const fetchWhoisOutput = async (domainArg: string): Promise<string | null> => {
         })
         if (controller.signal.aborted) return null
 
+        const ianaId = res.registrarIds?.find(id => /iana/i.test(id.type))?.identifier
+        const abuseLine = [res.abuseEmail, res.abusePhone].filter(Boolean).join(' · ')
+        const dsSummary = res.dnssecDs?.length
+            ? res.dnssecDs.map(ds => `keyTag=${ds.keyTag} alg=${ds.algorithm} digestType=${ds.digestType}`).join(', ')
+            : ''
         const lines = [
             `Domain Name  : ${res.domain}`,
-            ...(res.registrar ? [`Registrar    : ${res.registrar}`] : []),
+            ...(res.handle ? [`Handle       : ${res.handle}`] : []),
+            ...(res.registrar ? [`Registrar    : ${res.registrar}${ianaId ? ` (IANA ${ianaId})` : ''}`] : []),
+            ...(abuseLine ? [`Abuse        : ${abuseLine}`] : []),
             ...(res.created ? [`Created      : ${formatShortDate(res.created)}`] : []),
             ...(res.updated ? [`Updated      : ${formatShortDate(res.updated)}`] : []),
             ...(res.expires ? [`Expires      : ${formatShortDate(res.expires)}`] : []),
-            ...(res.dnssec !== null ? [`DNSSEC       : ${res.dnssec ? 'signedDelegation' : 'unsigned'}`] : []),
+            ...(res.rdapUpdated ? [`RDAP Updated : ${formatShortDate(res.rdapUpdated)}`] : []),
+            ...(res.dnssec !== null ? [`DNSSEC       : ${res.dnssec ? 'signedDelegation' : 'unsigned'}${dsSummary ? ` (${dsSummary})` : ''}`] : []),
             ...(res.nameservers.length ? [`Name Servers : ${res.nameservers.join(', ')}`] : []),
             ...(res.status.length ? [`Status       : ${res.status.join(', ')}`] : []),
         ]
