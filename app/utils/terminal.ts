@@ -1,4 +1,4 @@
-import { featuredProjects, resumeTranslations } from '../data/resume'
+import { featuredProjects, resumeTranslations } from '../data/resume.ts'
 
 export const VALID_ROUTES = ['/', '/about', '/projects', '/achievements', '/certificates', '/contact', '/guestbook', '/resume', '/net', '/credits']
 

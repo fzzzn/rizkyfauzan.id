@@ -1,4 +1,6 @@
-export type IpFamily = 'IPv4' | 'IPv6'
+import { isValidIpForFamily, type IpFamily } from '../../shared/utils/ip.ts'
+
+export { isValidIpForFamily, type IpFamily }
 
 export interface IpProbeEndpoint {
     host: string
@@ -15,17 +17,6 @@ export const STACK_PROBES: Record<IpFamily, IpProbeEndpoint[]> = {
         { host: 'ipv6.icanhazip.com', url: 'https://ipv6.icanhazip.com', format: 'text' },
         { host: 'api6.ipify.org', url: 'https://api6.ipify.org?format=json', format: 'json' },
     ],
-}
-
-const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/
-const IPV6_RE = /^[0-9a-f:]+$/i
-
-export function isValidIpForFamily(value: string, family: IpFamily): boolean {
-    if (family === 'IPv4') {
-        if (!IPV4_RE.test(value)) return false
-        return value.split('.').every(octet => Number(octet) <= 255)
-    }
-    return value.includes(':') && IPV6_RE.test(value)
 }
 
 async function fetchSingleProbe(

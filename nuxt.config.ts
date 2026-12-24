@@ -264,7 +264,8 @@ export default defineNuxtConfig({
   schemaOrg: {
     identity: definePerson({
       name: "Rizky Fauzan Hanif",
-      alternateName: ["Fauzan", "fzzzn", "rizkyfauzan"],
+      // nuxt-schema-org intersects Person's `string` with Thing's `Arrayable<string>`.
+      alternateName: ["Fauzan", "fzzzn", "rizkyfauzan"] as unknown as string,
       givenName: "Rizky",
       familyName: "Hanif",
       additionalName: "Fauzan",

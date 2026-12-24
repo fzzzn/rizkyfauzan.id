@@ -28,6 +28,12 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Unit tests
+        run: npm test
+
+      - name: Typecheck app
+        run: npm run typecheck
+
       - name: Typecheck server
         run: npx tsc --noEmit -p server/tsconfig.json
 
