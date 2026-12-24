@@ -479,6 +479,18 @@ const buildStandaloneSvg = (): { markup: string; bgColor: string } | null => {
         `.bgp-node-name{fill:${v('--g-name')};font:10px ui-sans-serif,system-ui,sans-serif}`,
     ].join('')
     clone.insertBefore(styleEl, clone.firstChild)
+
+    // Bake the outer diagram border into the exported SVG so PNG/SVG match the card frame.
+    const frameRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+    frameRect.setAttribute('x', '0.75')
+    frameRect.setAttribute('y', '0.75')
+    frameRect.setAttribute('width', String(layout.value.width - 1.5))
+    frameRect.setAttribute('height', String(layout.value.height - 1.5))
+    frameRect.setAttribute('fill', 'none')
+    frameRect.setAttribute('stroke', v('--g-title') || '#0a0a0a')
+    frameRect.setAttribute('stroke-width', '1.5')
+    clone.appendChild(frameRect)
+
     const serializer = new XMLSerializer()
     return { markup: serializer.serializeToString(clone), bgColor }
 }
@@ -499,6 +511,15 @@ const downloadSvg = () => {
     URL.revokeObjectURL(url)
 }
 
+const svgToBase64DataUrl = (markup: string): string => {
+    const bytes = new TextEncoder().encode(markup)
+    let binary = ''
+    for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]!)
+    }
+    return `data:image/svg+xml;base64,${btoa(binary)}`
+}
+
 const downloadPng = async () => {
     if (exportingPng.value) return
     exportError.value = ''
@@ -506,14 +527,14 @@ const downloadPng = async () => {
     if (!built) return
 
     exportingPng.value = true
-    const svgUrl = URL.createObjectURL(new Blob([built.markup], { type: 'image/svg+xml;charset=utf-8' }))
     try {
+        // Use a data: URL rather than blob: because the site's CSP img-src allows data: but not blob:.
         const img = new Image()
         img.decoding = 'async'
         await new Promise<void>((resolve, reject) => {
             img.onload = () => resolve()
             img.onerror = () => reject(new Error('Could not rasterize SVG.'))
-            img.src = svgUrl
+            img.src = svgToBase64DataUrl(built.markup)
         })
 
         const scale = 2
@@ -540,7 +561,6 @@ const downloadPng = async () => {
     } catch {
         exportError.value = 'Could not export PNG in this browser. Try Download SVG instead.'
     } finally {
-        URL.revokeObjectURL(svgUrl)
         exportingPng.value = false
     }
 }
