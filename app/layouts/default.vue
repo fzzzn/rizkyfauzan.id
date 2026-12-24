@@ -17,6 +17,17 @@
     </div>
 </template>
 
+<script setup lang="ts">
+// Keeps <html lang="en"> on standard pages even after SPA-navigating from a
+// hard-loaded /resume?lang=id. Uses tagPriority: 'low' so it merges after
+// nuxt-seo-utils's applyDefaults.js entry.
+useHead({
+    htmlAttrs: {
+        lang: 'en',
+    },
+}, { tagPriority: 'low' })
+</script>
+
 <style>
 #main-scroll {
     -ms-overflow-style: none;

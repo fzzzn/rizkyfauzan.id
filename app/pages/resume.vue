@@ -212,7 +212,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, type Ref, type ComputedRef } from 'vue'
+import { ref, computed, onMounted, onUnmounted, type Ref, type ComputedRef } from 'vue'
 import {
     resumeTranslations,
     resumeNavigationLinks,
@@ -269,19 +269,18 @@ useSchemaOrg([
 usePageOgImage('resume', 'Resume - Rizky Fauzan Hanif, Network Engineer')
 usePageBreadcrumb('Resume', '/resume')
 
-let removeSiteLocale = updateSiteConfig({
+const removeSiteLocale = updateSiteConfig({
     currentLocale: currentLang.value,
 })
 
-watch(currentLang, (lang) => {
-    removeSiteLocale?.()
-    removeSiteLocale = updateSiteConfig({
-        currentLocale: lang,
-    })
-    if (import.meta.client) {
-        document.documentElement.lang = lang
-    }
-})
+// Must use tagPriority: 'low' to match nuxt-seo-utils's applyDefaults.js entry;
+// unhead merges htmlAttrs in ascending weight order, so higher priorities run
+// first and get overwritten by 'low'. Registering after the plugin lets this win.
+useHead({
+    htmlAttrs: {
+        lang: () => currentLang.value,
+    },
+}, { tagPriority: 'low' })
 
 useHead({
     link: [
@@ -293,9 +292,6 @@ useHead({
 
 onUnmounted(() => {
     removeSiteLocale?.()
-    if (import.meta.client) {
-        document.documentElement.lang = 'en'
-    }
 })
 
 onMounted(() => {
@@ -308,7 +304,6 @@ onMounted(() => {
             currentLang.value = savedLang
         }
     }
-    document.documentElement.lang = currentLang.value
     setTimeout(() => {
         isReady.value = true
     }, 0)
