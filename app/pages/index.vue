@@ -56,10 +56,10 @@ import { SplitText } from 'gsap/SplitText'
 gsap.registerPlugin(SplitText)
 
 useSeoMeta({
-    title: 'Network Engineer & MikroTik Certified',
-    description: 'Rizky Fauzan Hanif is a Network Engineer in Yogyakarta specializing in MikroTik RouterOS, IPv6, and cybersecurity. MTCNA & MTCTCE certified.',
-    ogTitle: 'Rizky Fauzan Hanif — Network Engineer & MikroTik Certified',
-    ogDescription: 'Network Engineer specializing in MikroTik, networking, and cybersecurity. MTCNA & MTCTCE certified professional based in Yogyakarta, Indonesia.',
+    title: 'Network & DevOps Engineer',
+    description: 'Rizky Fauzan Hanif is a Network & DevOps Engineer in Yogyakarta specializing in MikroTik RouterOS, VyOS, IPv6, and cybersecurity. MTCNA & MTCTCE certified.',
+    ogTitle: 'Rizky Fauzan Hanif - Network & DevOps Engineer',
+    ogDescription: 'Network & DevOps Engineer specializing in MikroTik RouterOS, VyOS, IPv6, and cybersecurity. MTCNA, MTCTCE & IPv6 Sage certified.',
     twitterCard: 'summary_large_image',
 })
 

@@ -83,7 +83,8 @@ useSeoMeta({
 
 useSchemaOrg([
     defineWebPage({
-        '@type': 'ProfilePage',
+        '@type': ['AboutPage', 'ProfilePage'],
+        mainEntity: { '@id': 'https://rizkyfauzan.id/#identity' },
     }),
 ])
 

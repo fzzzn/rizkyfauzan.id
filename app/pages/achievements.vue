@@ -47,6 +47,14 @@ useSeoMeta({
 useSchemaOrg([
     defineWebPage({
         '@type': 'CollectionPage',
+        mainEntity: {
+            '@type': 'ItemList',
+            itemListElement: [...featuredAchievements, ...additionalAchievements].map((item, index) => ({
+                '@type': 'ListItem',
+                position: index + 1,
+                name: item.title,
+            })),
+        },
     }),
 ])
 

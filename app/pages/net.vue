@@ -191,10 +191,26 @@ useScrollReveal()
 
 useSeoMeta({
     title: 'Network Info — IPv6 & Edge Inspector',
-    description: 'Inspect your live IPv4/IPv6 connection, ASN, TLS version, and Cloudflare edge PoP on rizkyfauzan.id.',
+    description: 'Inspect your live IPv4/IPv6 dual-stack connection, ASN, TLS version, and Cloudflare edge PoP on rizkyfauzan.id.',
     ogTitle: 'Network Info — rizkyfauzan.id',
-    ogDescription: 'Live IPv4/IPv6, ASN, and Cloudflare edge telemetry for your connection.',
+    ogDescription: 'Live IPv4/IPv6 dual-stack, ASN, and Cloudflare edge telemetry for your connection.',
 })
+
+useSchemaOrg([
+    defineWebPage({
+        '@type': 'WebPage',
+        mainEntity: {
+            '@type': 'WebApplication',
+            name: 'Network Info - IPv6 & Edge Inspector',
+            url: 'https://rizkyfauzan.id/net',
+            applicationCategory: 'UtilitiesApplication',
+            operatingSystem: 'Any',
+            browserRequirements: 'Requires JavaScript',
+            isAccessibleForFree: true,
+            description: 'Inspect your live IPv4/IPv6 dual-stack connection, ASN, TLS version, and Cloudflare edge PoP.',
+        },
+    }),
+])
 
 usePageOgImage('net', 'Network Info — IPv6 & Edge Inspector')
 usePageBreadcrumb('Network Info', '/net')

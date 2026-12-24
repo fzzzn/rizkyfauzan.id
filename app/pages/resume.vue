@@ -225,16 +225,6 @@ definePageMeta({
     layout: 'blank',
 })
 
-useSeoMeta({
-    title: 'Resume — Network Engineer',
-    description: 'Professional resume of Rizky Fauzan Hanif — Network Engineer with MTCNA and MTCTCE certifications, MikroTik, networking, cloud, and cybersecurity experience.',
-    ogTitle: 'Resume — Rizky Fauzan Hanif, Network Engineer',
-    ogDescription: 'Professional resume of Rizky Fauzan Hanif — Network Engineer with MTCNA and MTCTCE certifications.',
-})
-
-usePageOgImage('resume', 'Resume — Rizky Fauzan Hanif, Network Engineer')
-usePageBreadcrumb('Resume', '/resume')
-
 const route = useRoute()
 const router = useRouter()
 
@@ -250,6 +240,34 @@ const getInitialLang = (): Language => {
 
 const currentLang: Ref<Language> = ref(getInitialLang())
 const isReady: Ref<boolean> = ref(false)
+
+const isIndonesian = computed(() => currentLang.value === 'id')
+
+useSeoMeta({
+    title: () => (isIndonesian.value ? 'CV & Resume - Network Engineer' : 'Resume - Network Engineer'),
+    description: () => (isIndonesian.value
+        ? 'CV dan resume Rizky Fauzan Hanif, Network & DevOps Engineer bersertifikasi MTCNA, MTCTCE, dan IPv6 Sage di Yogyakarta.'
+        : 'Professional resume of Rizky Fauzan Hanif, Network & DevOps Engineer with MTCNA, MTCTCE, and IPv6 Sage certifications.'),
+    ogTitle: () => (isIndonesian.value
+        ? 'CV & Resume - Rizky Fauzan Hanif, Network Engineer'
+        : 'Resume - Rizky Fauzan Hanif, Network Engineer'),
+    ogDescription: () => (isIndonesian.value
+        ? 'CV dan resume Rizky Fauzan Hanif, Network & DevOps Engineer bersertifikasi MTCNA, MTCTCE, dan IPv6 Sage.'
+        : 'Professional resume of Rizky Fauzan Hanif, Network & DevOps Engineer with MTCNA and MTCTCE certifications.'),
+    ogLocale: () => (isIndonesian.value ? 'id_ID' : 'en_US'),
+    ogLocaleAlternate: () => (isIndonesian.value ? ['en_US'] : ['id_ID']),
+})
+
+useSchemaOrg([
+    defineWebPage({
+        '@type': 'ProfilePage',
+        mainEntity: { '@id': 'https://rizkyfauzan.id/#identity' },
+        inLanguage: () => currentLang.value,
+    }),
+])
+
+usePageOgImage('resume', 'Resume - Rizky Fauzan Hanif, Network Engineer')
+usePageBreadcrumb('Resume', '/resume')
 
 useHead({
     htmlAttrs: {

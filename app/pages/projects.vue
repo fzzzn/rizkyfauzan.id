@@ -65,6 +65,16 @@ useSeoMeta({
 useSchemaOrg([
     defineWebPage({
         '@type': 'CollectionPage',
+        mainEntity: {
+            '@type': 'ItemList',
+            itemListElement: featuredProjects.map((project, index) => ({
+                '@type': 'ListItem',
+                position: index + 1,
+                name: project.title,
+                description: project.summary,
+                ...(project.link ? { url: project.link } : {}),
+            })),
+        },
     }),
 ])
 

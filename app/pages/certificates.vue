@@ -56,6 +56,15 @@ useSeoMeta({
 useSchemaOrg([
     defineWebPage({
         '@type': 'CollectionPage',
+        mainEntity: {
+            '@type': 'ItemList',
+            itemListElement: [...featuredCertificates, ...additionalCertificates].map((cert, index) => ({
+                '@type': 'ListItem',
+                position: index + 1,
+                name: 'title' in cert ? cert.title : cert.name,
+                ...('link' in cert && cert.link ? { url: cert.link } : {}),
+            })),
+        },
     }),
 ])
 

@@ -199,17 +199,46 @@ export default defineNuxtConfig({
   },
   sitemap: {
     zeroRuntime: true,
+    urls: [
+      {
+        loc: "/resume",
+        alternatives: [
+          { hreflang: "en", href: "https://rizkyfauzan.id/resume?lang=en" },
+          { hreflang: "id", href: "https://rizkyfauzan.id/resume?lang=id" },
+          { hreflang: "x-default", href: "https://rizkyfauzan.id/resume" },
+        ],
+      },
+      {
+        loc: "/resume?lang=en",
+        alternatives: [
+          { hreflang: "en", href: "https://rizkyfauzan.id/resume?lang=en" },
+          { hreflang: "id", href: "https://rizkyfauzan.id/resume?lang=id" },
+          { hreflang: "x-default", href: "https://rizkyfauzan.id/resume" },
+        ],
+      },
+      {
+        loc: "/resume?lang=id",
+        alternatives: [
+          { hreflang: "en", href: "https://rizkyfauzan.id/resume?lang=en" },
+          { hreflang: "id", href: "https://rizkyfauzan.id/resume?lang=id" },
+          { hreflang: "x-default", href: "https://rizkyfauzan.id/resume" },
+        ],
+      },
+    ],
   },
   robots: {
     allow: "/",
-    disallow: ["/api/auth/"],
-    // /api/guestbook is public; /api/auth/* only serves OAuth redirects/callbacks.
+    disallow: ["/api/auth/", "/api/dns", "/api/whois", "/api/ip-info", "/api/network", "/api/haste"],
+    // /api/guestbook is public; auth and utility endpoints are excluded from crawling.
     // The page-level robots meta is `seo.meta.robots` below, which
     // nuxt-seo-utils turns into a per-page tag. @nuxtjs/robots also owns the
     // robots tag, and a copy in app.head makes the two fight over it.
     sitemap: "https://rizkyfauzan.id/sitemap.xml",
   },
   seo: {
+    // Keep ?lang= on canonical/og:url/WebPage.url so /resume?lang=id is
+    // self-canonical and matches its hreflang entry.
+    canonicalQueryWhitelist: ["page", "sort", "filter", "search", "q", "category", "tag", "lang"],
     // Validate app.head against the SEO modules, but not for the robots tag.
     // nuxt-seo-utils cannot tell `seo.meta.robots` here from a robots meta in
     // app.head, and flags this one as a conflict it does not actually have.
@@ -236,11 +265,12 @@ export default defineNuxtConfig({
   schemaOrg: {
     identity: definePerson({
       name: "Rizky Fauzan Hanif",
+      alternateName: ["Fauzan", "fzzzn", "rizkyfauzan"],
       givenName: "Rizky",
       familyName: "Hanif",
       additionalName: "Fauzan",
-      description: "Network Engineer specializing in MikroTik, networking, and cybersecurity with MTCNA and MTCTCE certifications.",
-      jobTitle: "Network Engineer",
+      description: "Network & DevOps Engineer specializing in MikroTik RouterOS, VyOS, IPv6, virtualization, and cybersecurity. MTCNA, MTCTCE, and IPv6 Sage certified.",
+      jobTitle: "Network & DevOps Engineer",
       email: "contact@rizkyfauzan.id",
       url: "https://rizkyfauzan.id",
       image: "https://rizkyfauzan.id/avatar-with-bg.webp",
@@ -250,9 +280,41 @@ export default defineNuxtConfig({
         addressRegion: "Special Region of Yogyakarta",
         addressCountry: "ID",
       },
+      affiliation: {
+        "@type": "EducationalOrganization",
+        name: "SMK Negeri 2 Depok Sleman",
+      },
       worksFor: [
         { "@type": "Organization", name: "Raznar Hosting" },
         { "@type": "Organization", name: "PT Solusi Karya Technology Indonesia (SKTECH)" },
+      ],
+      hasCredential: [
+        {
+          "@type": "EducationalOccupationalCredential",
+          name: "MikroTik Certified Network Associate (MTCNA)",
+          credentialCategory: "certification",
+          identifier: "2410NA5509",
+          recognizedBy: { "@type": "Organization", name: "MikroTik" },
+        },
+        {
+          "@type": "EducationalOccupationalCredential",
+          name: "MikroTik Certified Traffic Control Engineer (MTCTCE)",
+          credentialCategory: "certification",
+          identifier: "2410TCE5618",
+          recognizedBy: { "@type": "Organization", name: "MikroTik" },
+        },
+        {
+          "@type": "EducationalOccupationalCredential",
+          name: "Hurricane Electric IPv6 Sage",
+          credentialCategory: "certification",
+          recognizedBy: { "@type": "Organization", name: "Hurricane Electric" },
+        },
+        {
+          "@type": "EducationalOccupationalCredential",
+          name: "Google Cybersecurity Professional Certificate V2",
+          credentialCategory: "certification",
+          recognizedBy: { "@type": "Organization", name: "Google" },
+        },
       ],
       knowsLanguage: ["en", "id"],
       award: [
@@ -269,9 +331,17 @@ export default defineNuxtConfig({
       ],
       knowsAbout: [
         "MikroTik RouterOS",
+        "VyOS",
+        "BGP",
         "Network Engineering",
         "Cybersecurity",
         "IPv6",
+        "Proxmox VE",
+        "Docker",
+        "Kubernetes",
+        "CI/CD",
+        "Prometheus",
+        "Grafana",
         "Cloud Computing",
         "Linux Administration",
       ],
