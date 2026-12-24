@@ -8,14 +8,15 @@
                 aria-modal="true"
                 aria-label="Debian 13 SSH Terminal"
                 class="print:hidden flex fixed inset-0 z-[70] items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-xs"
+                :style="vpStyle"
                 @click="close"
                 @keydown="trapFocus">
                 <div
                     :class="[
-                        'bg-bg text-fg border-0 sm:border border-border rounded-none sm:rounded-xl sm:shadow-2xl overflow-hidden font-mono text-xs sm:text-sm flex flex-col transition-[width,max-width,height] duration-200 w-full',
+                        'bg-bg text-fg border-0 sm:border border-border rounded-none sm:rounded-xl sm:shadow-2xl overflow-hidden font-mono text-xs sm:text-sm flex flex-col sm:transition-[width,max-width,height] sm:duration-200 w-full min-h-0',
                         expanded
-                            ? 'h-dvh sm:w-[95vw] sm:max-w-6xl sm:h-[88dvh]'
-                            : 'h-dvh sm:h-auto sm:max-w-4xl sm:max-h-[82dvh] md:resize',
+                            ? 'h-full sm:w-[95vw] sm:max-w-6xl sm:h-[88dvh]'
+                            : 'h-full sm:h-auto sm:max-w-4xl sm:max-h-[82dvh] md:resize',
                     ]"
                     @click.stop>
                     <!-- Terminal Title Bar -->
@@ -65,7 +66,8 @@
                             @keydown.ctrl.o.prevent="saveNano"
                             @keydown.ctrl.s.prevent="saveNano"
                             @keydown.meta.s.prevent="saveNano"
-                            @keydown.ctrl.x.prevent="exitNano" />
+                            @keydown.ctrl.x.prevent="exitNano"
+                            @beforeinput="handleArmedBeforeInput($event, 'nano')" />
 
                         <div
                             v-if="nanoStatus"
@@ -75,7 +77,11 @@
                             {{ nanoStatus }}
                         </div>
 
-                        <div class="px-3 sm:px-4 py-2 border-t border-border bg-surface flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+                        <div
+                            :class="[
+                                'px-3 sm:px-4 pt-2 border-t border-border bg-surface flex flex-wrap items-center justify-between gap-2 text-xs shrink-0',
+                                isKeyboardOpen ? 'pb-2' : 'pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-2',
+                            ]">
                             <div class="flex items-center gap-2 sm:gap-3">
                                 <button
                                     type="button"
@@ -139,11 +145,12 @@
                                         spellcheck="false"
                                         aria-label="Reverse history search"
                                         class="flex-1 bg-transparent text-fg font-mono text-xs sm:text-sm focus:outline-none min-w-0"
-                                        @keydown.ctrl.r.prevent="cycleSearchMatch"
+                                        @keydown.ctrl.r.prevent="cycleSearchMatch(1)"
                                         @keydown.tab.prevent="acceptSearch(false)"
                                         @keydown.right.prevent="acceptSearch(false)"
                                         @keydown.ctrl.c.prevent="cancelSearch"
-                                        @keydown.ctrl.g.prevent="cancelSearch">
+                                        @keydown.ctrl.g.prevent="cancelSearch"
+                                        @beforeinput="handleArmedBeforeInput($event, 'search')">
                                 </div>
                                 <p class="text-xs text-muted truncate">
                                     {{ searchMatch !== null ? `Match: ${searchMatch}` : (searchQuery ? 'No matching command.' : 'Type to search history.') }}
@@ -171,50 +178,117 @@
                                     @keydown.ctrl.r.prevent="startSearch"
                                     @keydown.ctrl.l.prevent="clearTerminal"
                                     @keydown.ctrl.c.prevent="cancelLine"
-                                    @keydown.ctrl.u.prevent="clearLine">
+                                    @keydown.ctrl.u.prevent="killBeforeCursor"
+                                    @keydown.ctrl.k.prevent="killAfterCursor"
+                                    @keydown.ctrl.a.prevent="moveCursorToBoundary('start')"
+                                    @keydown.ctrl.e.prevent="moveCursorToBoundary('end')"
+                                    @keydown.ctrl.w.prevent="deletePrevWord"
+                                    @keydown.ctrl.d.prevent="handleCtrlD"
+                                    @beforeinput="handleArmedBeforeInput($event, 'prompt')">
                             </form>
                         </div>
 
                         <!-- Mobile quick keys -->
-                        <div class="sm:hidden border-t border-border bg-surface px-2 py-1 flex items-center gap-1 overflow-x-auto shrink-0">
+                        <div
+                            role="toolbar"
+                            aria-label="Mobile terminal keys"
+                            :class="[
+                                'quick-keys sm:hidden border-t border-border bg-surface px-2 pt-1.5 flex items-center gap-1 overflow-x-auto shrink-0',
+                                isKeyboardOpen ? 'pb-1.5' : 'pb-[max(0.375rem,env(safe-area-inset-bottom))]',
+                            ]">
                             <button
                                 type="button"
-                                class="min-h-[44px] min-w-[48px] px-3 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0"
-                                @click="searchMode ? acceptSearch(false) : autocomplete()">
+                                class="min-h-[44px] min-w-[44px] px-2.5 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0 whitespace-nowrap"
+                                @mousedown.prevent
+                                @click="handleQuickEscape">
+                                ESC
+                            </button>
+                            <button
+                                type="button"
+                                class="min-h-[44px] min-w-[44px] px-2.5 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0 whitespace-nowrap"
+                                @mousedown.prevent
+                                @click="runQuickAction(() => (searchMode ? acceptSearch(false) : autocomplete()))">
                                 Tab
                             </button>
                             <button
                                 type="button"
-                                aria-label="Previous command"
-                                class="min-h-[44px] min-w-[44px] px-3 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0"
-                                @click="browseHistory(-1)">
+                                :aria-pressed="ctrlArmed"
+                                aria-label="Toggle Control modifier"
+                                :class="[
+                                    'min-h-[44px] min-w-[48px] px-2.5 rounded text-xs font-mono font-bold border cursor-pointer shrink-0 whitespace-nowrap transition-colors',
+                                    ctrlArmed
+                                        ? 'bg-inverse-bg text-inverse-fg border-inverse-bg'
+                                        : 'bg-bg text-fg border-border active:bg-fg/10',
+                                ]"
+                                @mousedown.prevent
+                                @click="toggleCtrl">
+                                Ctrl
+                            </button>
+                            <button
+                                type="button"
+                                :aria-label="searchMode ? 'Older matching command' : 'Previous command'"
+                                class="min-h-[44px] min-w-[44px] px-2.5 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0"
+                                @mousedown.prevent
+                                @click="runQuickAction(() => (searchMode ? cycleSearchMatch(1) : browseHistory(-1)))">
                                 ↑
                             </button>
                             <button
                                 type="button"
-                                aria-label="Next command"
-                                class="min-h-[44px] min-w-[44px] px-3 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0"
-                                @click="browseHistory(1)">
+                                :aria-label="searchMode ? 'Newer matching command' : 'Next command'"
+                                class="min-h-[44px] min-w-[44px] px-2.5 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0"
+                                @mousedown.prevent
+                                @click="runQuickAction(() => (searchMode ? cycleSearchMatch(-1) : browseHistory(1)))">
                                 ↓
                             </button>
                             <button
                                 type="button"
+                                aria-label="Move cursor left"
+                                class="min-h-[44px] min-w-[44px] px-2.5 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0"
+                                @mousedown.prevent
+                                @click="runQuickAction(() => moveCursor(-1))">
+                                ←
+                            </button>
+                            <button
+                                type="button"
+                                aria-label="Move cursor right"
+                                class="min-h-[44px] min-w-[44px] px-2.5 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0"
+                                @mousedown.prevent
+                                @click="runQuickAction(() => (searchMode ? acceptSearch(false) : moveCursor(1)))">
+                                →
+                            </button>
+                            <button
+                                v-for="sym in MOBILE_SYMBOLS"
+                                :key="sym.label"
+                                type="button"
+                                :aria-label="sym.aria"
+                                class="min-h-[44px] min-w-[44px] px-2.5 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0"
+                                @mousedown.prevent
+                                @click="runQuickAction(() => insertSymbol(sym.value))">
+                                {{ sym.label }}
+                            </button>
+                            <button
+                                type="button"
                                 aria-label="Reverse history search"
-                                class="min-h-[44px] px-3 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0"
-                                @click="searchMode ? cycleSearchMatch() : startSearch()">
+                                class="min-h-[44px] px-2.5 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0 whitespace-nowrap"
+                                @mousedown.prevent
+                                @click="runQuickAction(() => (searchMode ? cycleSearchMatch(1) : startSearch()))">
                                 ^R
                             </button>
                             <button
                                 type="button"
-                                class="min-h-[44px] px-3 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0"
-                                @click="searchMode ? cancelSearch() : cancelLine()">
+                                aria-label="Cancel command"
+                                class="min-h-[44px] px-2.5 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0 whitespace-nowrap"
+                                @mousedown.prevent
+                                @click="runQuickAction(() => (searchMode ? cancelSearch() : cancelLine()))">
                                 ^C
                             </button>
                             <button
                                 type="button"
-                                class="min-h-[44px] px-3 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0"
-                                @click="clearTerminal">
-                                Clear
+                                aria-label="Clear screen"
+                                class="min-h-[44px] px-2.5 rounded text-xs font-mono text-fg border border-border bg-bg active:bg-fg/10 cursor-pointer shrink-0 whitespace-nowrap"
+                                @mousedown.prevent
+                                @click="runQuickAction(clearTerminal)">
+                                ^L
                             </button>
                         </div>
                     </template>
@@ -295,6 +369,12 @@ const HISTORY_STORAGE_KEY = 'ssh-terminal-history'
 const MAX_HISTORY = 100
 const LOCAL_PING_TARGETS = new Set(['', 'rizkyfauzan.id', 'www.rizkyfauzan.id', 'localhost', '::1', '127.0.0.1'])
 const FOCUSABLE_SELECTOR = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+const MOBILE_SYMBOLS = [
+    { label: '|', value: '|', aria: 'Insert pipe' },
+    { label: '-', value: '-', aria: 'Insert hyphen' },
+    { label: '/', value: '/', aria: 'Insert slash' },
+    { label: '~', value: '~', aria: 'Insert tilde' },
+]
 
 const route = useRoute()
 const router = useRouter()
@@ -323,9 +403,13 @@ const searchMode = ref(false)
 const searchQuery = ref('')
 const searchOffset = ref(0)
 const searchSavedInput = ref('')
+const ctrlArmed = ref(false)
+const vpStyle = ref<Record<string, string>>({})
+const isKeyboardOpen = ref(false)
 let previousFocus: HTMLElement | null = null
 let previousBodyOverflow: string | null = null
 let activeCommandController: AbortController | null = null
+let viewportListening = false
 
 const promptPath = computed(() => (route.path === '/' ? '~' : `~${route.path}`))
 const promptLabel = computed(() => `fauzan@rizkyfauzan:${promptPath.value}$`)
@@ -424,11 +508,13 @@ const open = () => {
 const close = () => {
     if (!isOpen.value) return
     abortActiveCommand()
+    ctrlArmed.value = false
     searchMode.value = false
     nanoOpen.value = false
     nanoConfirmExit.value = false
     nanoStatus.value = ''
     isOpen.value = false
+    detachViewport()
     unlockBodyScroll()
     previousFocus?.focus()
     previousFocus = null
@@ -440,10 +526,196 @@ const clearTerminal = async () => {
     inputEl.value?.focus()
 }
 
-const clearLine = () => {
-    currentInput.value = ''
+const activeTextControl = () => (searchMode.value ? { el: searchEl.value, model: searchQuery } : { el: inputEl.value, model: currentInput })
+
+const setCursor = async (el: HTMLInputElement | null, pos: number) => {
+    await nextTick()
+    if (!el) return
+    const clamped = Math.max(0, Math.min(pos, el.value.length))
+    el.setSelectionRange(clamped, clamped)
+}
+
+const insertSymbol = async (value: string) => {
+    const { el, model } = activeTextControl()
+    const current = model.value
+    const start = el?.selectionStart ?? current.length
+    const end = el?.selectionEnd ?? start
+    model.value = current.slice(0, start) + value + current.slice(end)
+    await setCursor(el, start + value.length)
+}
+
+const moveCursor = async (delta: number) => {
+    const { el, model } = activeTextControl()
+    const pos = el?.selectionStart ?? model.value.length
+    await setCursor(el, pos + delta)
+}
+
+const moveCursorToBoundary = async (edge: 'start' | 'end') => {
+    const { el, model } = activeTextControl()
+    await setCursor(el, edge === 'start' ? 0 : model.value.length)
+}
+
+const killBeforeCursor = async () => {
+    const el = inputEl.value
+    const current = currentInput.value
+    const start = el?.selectionStart ?? current.length
+    const end = el?.selectionEnd ?? start
+    if (start === 0 && end === 0) {
+        currentInput.value = ''
+    } else {
+        currentInput.value = current.slice(end)
+        await setCursor(el, 0)
+    }
     historyIndex.value = history.value.length
     historyDraft.value = ''
+}
+
+const killAfterCursor = async () => {
+    const el = inputEl.value
+    const start = el?.selectionStart ?? currentInput.value.length
+    currentInput.value = currentInput.value.slice(0, start)
+    await setCursor(el, start)
+}
+
+const deletePrevWord = async () => {
+    const el = inputEl.value
+    const current = currentInput.value
+    const pos = el?.selectionStart ?? current.length
+    const before = current.slice(0, pos)
+    const after = current.slice(el?.selectionEnd ?? pos)
+    const updated = before.replace(/\s*\S+\s*$/, '')
+    currentInput.value = updated + after
+    await setCursor(el, updated.length)
+}
+
+const handleCtrlD = () => {
+    if (!currentInput.value) {
+        close()
+    }
+}
+
+const toggleCtrl = () => {
+    ctrlArmed.value = !ctrlArmed.value
+}
+
+const runQuickAction = (action: () => void | Promise<void>) => {
+    ctrlArmed.value = false
+    action()
+}
+
+const handleQuickEscape = () => {
+    ctrlArmed.value = false
+    if (searchMode.value) cancelSearch()
+    else if (nanoOpen.value) exitNano()
+    else close()
+}
+
+const runCtrlShortcut = (key: string, scope: 'prompt' | 'search' | 'nano'): boolean => {
+    if (scope === 'nano') {
+        if (key === 'o' || key === 's') {
+            saveNano()
+            return true
+        }
+        if (key === 'x') {
+            exitNano()
+            return true
+        }
+        return false
+    }
+    if (scope === 'search') {
+        if (key === 'r') {
+            cycleSearchMatch(1)
+            return true
+        }
+        if (key === 'c' || key === 'g') {
+            cancelSearch()
+            return true
+        }
+        return false
+    }
+    if (key === 'c') {
+        cancelLine()
+        return true
+    }
+    if (key === 'l') {
+        clearTerminal()
+        return true
+    }
+    if (key === 'r') {
+        startSearch()
+        return true
+    }
+    if (key === 'u') {
+        killBeforeCursor()
+        return true
+    }
+    if (key === 'k') {
+        killAfterCursor()
+        return true
+    }
+    if (key === 'a') {
+        moveCursorToBoundary('start')
+        return true
+    }
+    if (key === 'e') {
+        moveCursorToBoundary('end')
+        return true
+    }
+    if (key === 'w') {
+        deletePrevWord()
+        return true
+    }
+    if (key === 'd') {
+        handleCtrlD()
+        return true
+    }
+    return false
+}
+
+const handleArmedBeforeInput = (e: Event, scope: 'prompt' | 'search' | 'nano') => {
+    if (!ctrlArmed.value) return
+    const data = (e as InputEvent).data
+    if (!data) return
+    e.preventDefault()
+    ctrlArmed.value = false
+    runCtrlShortcut(data.slice(-1).toLowerCase(), scope)
+}
+
+const updateViewport = () => {
+    if (typeof window === 'undefined' || !isOpen.value) return
+    const vv = window.visualViewport
+    if (!vv || window.innerWidth >= 640) {
+        vpStyle.value = {}
+        isKeyboardOpen.value = false
+        return
+    }
+    const keyboardOpen = window.innerHeight - vv.height > 100
+    isKeyboardOpen.value = keyboardOpen
+    vpStyle.value = {
+        top: `${Math.round(vv.offsetTop)}px`,
+        height: `${Math.round(vv.height)}px`,
+        bottom: 'auto',
+    }
+    scrollToBottom()
+}
+
+const attachViewport = () => {
+    if (viewportListening || typeof window === 'undefined') return
+    viewportListening = true
+    updateViewport()
+    window.visualViewport?.addEventListener('resize', updateViewport)
+    window.visualViewport?.addEventListener('scroll', updateViewport)
+    window.addEventListener('resize', updateViewport)
+}
+
+const detachViewport = () => {
+    if (!viewportListening || typeof window === 'undefined') return
+    viewportListening = false
+    window.visualViewport?.removeEventListener('resize', updateViewport)
+    window.visualViewport?.removeEventListener('scroll', updateViewport)
+    window.removeEventListener('resize', updateViewport)
+    vpStyle.value = {}
+    isKeyboardOpen.value = false
 }
 
 const cancelLine = async () => {
@@ -474,9 +746,10 @@ const startSearch = async () => {
     await scrollToBottom()
 }
 
-const cycleSearchMatch = () => {
-    if (!searchMatches.value.length) return
-    searchOffset.value = (searchOffset.value + 1) % searchMatches.value.length
+const cycleSearchMatch = (delta = 1) => {
+    const len = searchMatches.value.length
+    if (!len) return
+    searchOffset.value = (searchOffset.value + delta + len) % len
 }
 
 const cancelSearch = async () => {
@@ -1147,7 +1420,7 @@ const executeProducer = async (
         return { output: `Color mode switched to: ${mode.value}` }
     }
 
-    if (lower === 'history -c') {
+    if (/^history\s+-c$/.test(lower)) {
         history.value = []
         historyIndex.value = 0
         historyDraft.value = ''
@@ -1305,7 +1578,20 @@ const autocomplete = async () => {
         return
     }
 
-    const fileFilterMatch = raw.match(/^((?:grep|wc|head|tail)\s+(?:.*\s+)?)(\S*)$/i)
+    const grepFileMatch = raw.match(/^(grep\s+)(.*)$/i)
+    if (grepFileMatch) {
+        const tokens = tokenizeArgs(grepFileMatch[2]!)
+        const trailingSpace = /\s$/.test(raw)
+        const nonFlagCount = tokens.filter(t => !(t.startsWith('-') && t.length > 1)).length
+        const completingFile = (nonFlagCount >= 1 && trailingSpace) || nonFlagCount >= 2
+        if (completingFile) {
+            const lastSpace = raw.lastIndexOf(' ')
+            await applyCompletion(raw, raw.slice(0, lastSpace + 1), raw.slice(lastSpace + 1), CAT_TARGETS)
+        }
+        return
+    }
+
+    const fileFilterMatch = raw.match(/^((?:wc|head|tail)\s+(?:.*\s+)?)(\S*)$/i)
     if (fileFilterMatch) {
         await applyCompletion(raw, fileFilterMatch[1]!, fileFilterMatch[2]!, CAT_TARGETS)
         return
@@ -1326,18 +1612,42 @@ const autocomplete = async () => {
 
 watch(isOpen, async (opened) => {
     if (!opened) {
+        detachViewport()
         unlockBodyScroll()
         return
     }
+    if (!previousFocus) {
+        previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    }
     lockBodyScroll()
+    attachViewport()
     await nextTick()
     inputEl.value?.focus()
     await scrollToBottom()
 })
 
 const onKeydown = (e: KeyboardEvent) => {
+    if (isOpen.value && ctrlArmed.value && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const target = e.target
+        if (target === inputEl.value || target === searchEl.value || target === nanoEl.value) {
+            if (!['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Unidentified', 'Process'].includes(e.key)) {
+                if (e.key.length === 1) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    ctrlArmed.value = false
+                    const scope = target === nanoEl.value ? 'nano' : (target === searchEl.value ? 'search' : 'prompt')
+                    runCtrlShortcut(e.key.toLowerCase(), scope)
+                    return
+                }
+                if (e.key === 'Escape') {
+                    ctrlArmed.value = false
+                }
+            }
+        }
+    }
     if (e.key === 'Escape' && isOpen.value) {
         e.preventDefault()
+        e.stopPropagation()
         if (searchMode.value) cancelSearch()
         else if (nanoOpen.value) exitNano()
         else close()
@@ -1365,13 +1675,14 @@ onMounted(() => {
     } catch {
         // Ignore malformed or blocked localStorage.
     }
-    document.addEventListener('keydown', onKeydown)
+    document.addEventListener('keydown', onKeydown, true)
 })
 
 onUnmounted(() => {
     abortActiveCommand()
+    detachViewport()
     unlockBodyScroll()
-    document.removeEventListener('keydown', onKeydown)
+    document.removeEventListener('keydown', onKeydown, true)
 })
 </script>
 
@@ -1381,12 +1692,14 @@ onUnmounted(() => {
     scrollbar-color: var(--color-border) transparent;
 }
 
-.terminal-pre {
+.terminal-pre,
+.quick-keys {
     -ms-overflow-style: none;
     scrollbar-width: none;
 }
 
-.terminal-pre::-webkit-scrollbar {
+.terminal-pre::-webkit-scrollbar,
+.quick-keys::-webkit-scrollbar {
     display: none;
 }
 </style>

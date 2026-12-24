@@ -28,6 +28,7 @@ export default defineEventHandler(async (event) => {
         'Content-Type': 'text/plain; charset=utf-8',
       },
       body: content,
+      timeout: 8000,
     })
 
     if (!response?.key) {

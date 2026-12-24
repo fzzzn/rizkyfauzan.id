@@ -55,7 +55,12 @@ export default defineEventHandler(async (event) => {
   setCookie(event, 'sb-refresh-token', tokenResponse.refresh_token, cookieOptions)
 
   // Clean up PKCE cookie
-  deleteCookie(event, 'sb-pkce-verifier')
+  deleteCookie(event, 'sb-pkce-verifier', {
+    httpOnly: true,
+    secure: !isLocalRequest(event),
+    sameSite: 'lax',
+    path: '/',
+  })
 
   return sendRedirect(event, '/guestbook')
 })

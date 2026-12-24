@@ -1,13 +1,13 @@
 <template>
 	<header class="sticky top-0 z-10 lg:static lg:z-auto bg-bg">
 		<div class="px-4 sm:px-6 py-4 sm:py-5 border-b border-line shrink-0">
-			<div class="flex items-center justify-between gap-2 w-full lg:relative">
+			<div class="flex items-center justify-between gap-2 xl:gap-4 w-full">
 				<div class="flex items-center gap-4 shrink-0">
 					<div class="p-1 rounded-lg items-center transition-transform duration-300">
 						<side-bar />
 					</div>
 					<NuxtLink to="/" class="hidden lg:flex items-center">
-						<span class="text-xl uppercase font-[Inter] font-black tracking-tighter">rizkyfauzan.id</span>
+						<span class="text-xl uppercase font-[Inter] font-black tracking-tighter whitespace-nowrap">rizkyfauzan.id</span>
 					</NuxtLink>
 				</div>
 
@@ -16,12 +16,12 @@
 					<span class="text-sm sm:text-xl uppercase font-[Inter] font-black tracking-tighter truncate">rizkyfauzan.id</span>
 				</NuxtLink>
 
-				<!-- Desktop menu: absolutely centered, independent of logo and theme button.
-				     Hidden below xl so it never overlaps the logo or theme button. -->
-				<nav aria-label="Primary navigation" class="hidden xl:flex items-center gap-4 absolute left-1/2 -translate-x-1/2">
+				<!-- Desktop menu: flows in flex row so it can never overlap the logo or action buttons.
+				     Hidden below xl so the bar stays uncluttered on tablet and small-laptop widths. -->
+				<nav aria-label="Primary navigation" class="hidden xl:flex flex-1 min-w-0 items-center justify-center gap-1.5 2xl:gap-4">
 					<NuxtLink
 v-for="item in navItems" :key="item.title" :to="item.href" :class="[
-						'relative px-2 py-1 uppercase text-sm transition-all duration-200 rounded-md group',
+						'relative px-2 py-1 uppercase text-xs 2xl:text-sm whitespace-nowrap transition-all duration-200 rounded-md group',
 						$route.path === item.href || ($route.path.startsWith(item.href) && item.href !== '/')
 							? 'text-inverse-fg bg-inverse-bg'
 							: 'hover:text-inverse-fg hover:bg-inverse-bg'

@@ -96,6 +96,12 @@
                             [{{ latencyStats.samples.map(s => `${s}ms`).join(', ') }}]
                         </span>
                     </div>
+                    <div
+                        v-else-if="pingError"
+                        role="alert"
+                        class="px-6 py-3.5 border-b border-border bg-bg/50 text-xs font-mono text-red-700 dark:text-red-400">
+                        {{ pingError }}
+                    </div>
 
                     <!-- Edge Telemetry Grid -->
                     <dl class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px bg-border">
@@ -247,6 +253,7 @@ const stackState = ref<'idle' | 'checking' | 'dual' | 'single' | 'local'>('idle'
 const activeProbeHost = ref('')
 const checkedProbeHosts = ref<string[]>([])
 const pinging = ref(false)
+const pingError = ref('')
 const latencyStats = ref<{ min: number; avg: number; samples: number[] } | null>(null)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 let secondaryCopyTimer: ReturnType<typeof setTimeout> | null = null
@@ -342,6 +349,7 @@ const copySecondaryIp = async () => {
 const runPingTest = async () => {
     if (pinging.value) return
     pinging.value = true
+    pingError.value = ''
     const samples: number[] = []
     try {
         for (let i = 0; i < 3; i++) {
@@ -354,6 +362,7 @@ const runPingTest = async () => {
         latencyStats.value = { min, avg, samples }
     } catch {
         latencyStats.value = null
+        pingError.value = 'Edge ping failed. Please try again.'
     } finally {
         pinging.value = false
     }

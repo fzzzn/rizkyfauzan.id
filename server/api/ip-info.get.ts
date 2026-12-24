@@ -1,5 +1,15 @@
 const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/
-const IPV6_RE = /^[0-9a-f:]+$/i
+const IPV6_GROUP_RE = /^[0-9a-f]{1,4}$/i
+
+function isValidIpv6(value: string): boolean {
+  if (!value.includes(':') || value.includes(':::')) return false
+  const halves = value.split('::')
+  if (halves.length > 2) return false
+  const left = halves[0] ? halves[0].split(':') : []
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  if (![...left, ...right].every(g => IPV6_GROUP_RE.test(g))) return false
+  return halves.length === 2 ? left.length + right.length < 8 : left.length === 8
+}
 
 interface IpInfoResult {
   ip: string
@@ -34,6 +44,7 @@ async function fetchFromIpInfo(ip: string): Promise<IpInfoResult | null> {
       'Accept': 'application/json',
       'User-Agent': 'rizkyfauzan.id/1.0',
     },
+    signal: AbortSignal.timeout(5000),
   })
   if (!response.ok) return null
 
@@ -66,6 +77,7 @@ async function fetchFromIpWhois(ip: string): Promise<IpInfoResult | null> {
       'Accept': 'application/json',
       'User-Agent': 'rizkyfauzan.id/1.0',
     },
+    signal: AbortSignal.timeout(5000),
   })
   if (!response.ok) return null
 
@@ -86,8 +98,8 @@ export default defineEventHandler(async (event): Promise<IpInfoResult> => {
   const query = getQuery(event)
   const ip = typeof query.ip === 'string' ? query.ip.trim() : ''
 
-  const isV4 = IPV4_RE.test(ip)
-  const isV6 = !isV4 && ip.includes(':') && IPV6_RE.test(ip)
+  const isV4 = IPV4_RE.test(ip) && ip.split('.').every(octet => Number(octet) <= 255)
+  const isV6 = !isV4 && isValidIpv6(ip)
 
   if (!ip || (!isV4 && !isV6)) {
     throw createError({

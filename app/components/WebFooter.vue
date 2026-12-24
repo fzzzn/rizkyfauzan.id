@@ -2,26 +2,26 @@
     <footer class="px-6 py-4 relative z-50">
         <div class="text-muted flex flex-col gap-4">
             <!-- Main footer content -->
-            <div class="relative flex flex-col lg:flex-row gap-2.5 items-center">
+            <div class="flex flex-col lg:flex-row lg:justify-between gap-2.5 lg:gap-6 items-center">
                 <!-- Navigation links -->
-                <nav aria-label="Footer navigation" class="flex flex-wrap items-center justify-center gap-3">
+                <nav aria-label="Footer navigation" class="flex flex-wrap items-center justify-center gap-3 shrink-0">
                     <NuxtLink
 v-for="item in menuItems" :key="item.menu" :to="item.href"
                         :target="item.external ? '_blank' : undefined"
                         :rel="item.external ? 'noopener noreferrer' : undefined"
                         :external="item.external"
-                        :class="['uppercase font-bold text-sm transition-colors duration-200', sidebarOpen ? 'hover:text-white' : 'hover:text-fg']">
+                        :class="['uppercase font-bold text-sm whitespace-nowrap transition-colors duration-200', sidebarOpen ? 'hover:text-white' : 'hover:text-fg']">
                         {{ item.menu }}
                     </NuxtLink>
                 </nav>
 
                 <!-- Quote -->
-                <p class="text-sm italic text-center lg:absolute lg:left-1/2 lg:-translate-x-1/2">
+                <p class="text-sm italic text-center min-w-0 lg:flex-1">
                     "{{ currentQuote }}"
                 </p>
 
                 <!-- Copyright -->
-                <p class="text-sm font-bold lg:ml-auto">
+                <p class="text-sm font-bold shrink-0">
                     &copy;{{ new Date().getFullYear() }}
                 </p>
             </div>

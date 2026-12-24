@@ -274,9 +274,6 @@ const filteredItems = computed(() => {
 })
 
 const open = () => {
-    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    query.value = ''
-    selectedIndex.value = 0
     isOpen.value = true
 }
 
@@ -317,6 +314,9 @@ watch(isOpen, async (opened) => {
         unlockBodyScroll()
         return
     }
+    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    query.value = ''
+    selectedIndex.value = 0
     lockBodyScroll()
     await nextTick()
     inputEl.value?.focus()
@@ -329,17 +329,18 @@ const onKeydown = (e: KeyboardEvent) => {
         else open()
     } else if (e.key === 'Escape' && isOpen.value) {
         e.preventDefault()
+        e.stopPropagation()
         close()
     }
 }
 
 onMounted(() => {
-    document.addEventListener('keydown', onKeydown)
+    document.addEventListener('keydown', onKeydown, true)
 })
 
 onUnmounted(() => {
     unlockBodyScroll()
-    document.removeEventListener('keydown', onKeydown)
+    document.removeEventListener('keydown', onKeydown, true)
     if (toastTimer) clearTimeout(toastTimer)
 })
 </script>

@@ -39,6 +39,7 @@ export default defineEventHandler(async (event) => {
       headers: {
         Accept: 'application/dns-json',
       },
+      signal: AbortSignal.timeout(5000),
     })
 
     if (!response.ok) {

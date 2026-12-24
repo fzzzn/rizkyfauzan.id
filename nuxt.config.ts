@@ -87,9 +87,8 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
-      htmlAttrs: {
-        lang: "en",
-      },
+      // htmlAttrs.lang is managed by nuxt-seo-utils from site.defaultLocale,
+      // allowing per-page overrides (e.g. /resume?lang=id) without conflict.
       // viewport and charset are Nuxt defaults, and og:site_name/og:type come
       // from the site config, so repeating them here only duplicates tags.
       meta: [

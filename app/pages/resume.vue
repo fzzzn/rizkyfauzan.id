@@ -271,8 +271,11 @@ usePageBreadcrumb('Resume', '/resume')
 
 useHead({
     htmlAttrs: {
-        lang: currentLang,
+        lang: () => currentLang.value,
     },
+}, { tagPriority: 'high' })
+
+useHead({
     link: [
         { rel: 'alternate', hreflang: 'en', href: 'https://rizkyfauzan.id/resume?lang=en' },
         { rel: 'alternate', hreflang: 'id', href: 'https://rizkyfauzan.id/resume?lang=id' },
