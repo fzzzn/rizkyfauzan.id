@@ -146,6 +146,7 @@ export interface BgpLookingGlassResult {
   rrcCount: number
   peerCount: number
   routes: BgpLookingGlassRoute[]
+  asnNames: Record<string, string>
   truncated: boolean
 }
 

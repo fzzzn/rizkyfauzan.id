@@ -114,66 +114,6 @@
 
         <!-- Overview Tab -->
         <div v-if="activeTab === 'overview'" class="space-y-4">
-            <!-- Connectivity Flow (bgp.tools style Left -> ASN -> Right) -->
-            <div v-if="data.neighbours.left.length || data.neighbours.right.length" class="p-4 rounded-xl border border-border bg-bg/40 space-y-3">
-                <div class="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 class="text-xs font-mono uppercase tracking-wider text-muted">Observed AS Connectivity (RIPE RIS)</h3>
-                    <span class="text-xs font-mono text-muted">
-                        {{ data.neighbourCounts?.unique ?? 0 }} unique neighbours
-                    </span>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-3 items-start">
-                    <!-- Left / Upstreams -->
-                    <div class="space-y-1.5 min-w-0">
-                        <p class="text-xs font-mono text-muted uppercase">Left / Upstreams</p>
-                        <div v-if="data.neighbours.left.length" class="space-y-1">
-                            <button
-                                v-for="n in data.neighbours.left.slice(0, 8)"
-                                :key="`flow-l-${n.asn}`"
-                                type="button"
-                                class="w-full text-left px-2.5 py-1.5 rounded border border-border bg-surface hover:bg-fg/5 transition-colors cursor-pointer space-y-1"
-                                @click="$emit('select', n.asn)">
-                                <div class="flex items-center justify-between gap-2 text-xs font-mono">
-                                    <span class="font-bold text-fg shrink-0">{{ n.asn }}</span>
-                                    <span class="text-muted truncate">{{ n.holder || `${n.power} paths` }}</span>
-                                </div>
-                                <div class="h-1 w-full bg-border rounded-full overflow-hidden">
-                                    <div class="h-full bg-fg/70 rounded-full" :style="{ width: `${barWidth(n.power, maxLeftPower)}%` }" />
-                                </div>
-                            </button>
-                        </div>
-                        <p v-else class="text-xs text-muted">No upstream neighbours observed.</p>
-                    </div>
-
-                    <!-- Center ASN -->
-                    <div class="hidden md:flex flex-col items-center justify-center self-center px-3 py-2 rounded-lg border border-fg/30 bg-inverse-bg text-inverse-fg font-mono text-xs font-bold shrink-0">
-                        <span>{{ data.asn }}</span>
-                    </div>
-
-                    <!-- Right / Downstreams -->
-                    <div class="space-y-1.5 min-w-0">
-                        <p class="text-xs font-mono text-muted uppercase">Right / Downstreams</p>
-                        <div v-if="data.neighbours.right.length" class="space-y-1">
-                            <button
-                                v-for="n in data.neighbours.right.slice(0, 8)"
-                                :key="`flow-r-${n.asn}`"
-                                type="button"
-                                class="w-full text-left px-2.5 py-1.5 rounded border border-border bg-surface hover:bg-fg/5 transition-colors cursor-pointer space-y-1"
-                                @click="$emit('select', n.asn)">
-                                <div class="flex items-center justify-between gap-2 text-xs font-mono">
-                                    <span class="font-bold text-fg shrink-0">{{ n.asn }}</span>
-                                    <span class="text-muted truncate">{{ n.holder || `${n.power} paths` }}</span>
-                                </div>
-                                <div class="h-1 w-full bg-border rounded-full overflow-hidden">
-                                    <div class="h-full bg-emerald-600/80 dark:bg-emerald-400/80 rounded-full" :style="{ width: `${barWidth(n.power, maxRightPower)}%` }" />
-                                </div>
-                            </button>
-                        </div>
-                        <p v-else class="text-xs text-muted">No downstream customers observed.</p>
-                    </div>
-                </div>
-            </div>
-
             <!-- Metadata & PeeringDB Profile -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
                 <div class="p-4 rounded-xl border border-border bg-bg/40 space-y-2.5">
@@ -293,6 +233,15 @@
                     </table>
                 </div>
             </div>
+        </div>
+
+        <!-- Connectivity Graph Tab -->
+        <div v-else-if="activeTab === 'connectivity'" class="space-y-4">
+            <BgpConnectivityGraph
+                mode="asn"
+                :resource="data.asn"
+                :asn-data="data"
+                @select="$emit('select', $event)" />
         </div>
 
         <!-- Prefixes Tab -->
@@ -523,10 +472,11 @@
 </template>
 
 <script setup lang="ts">
+import BgpConnectivityGraph from '~/components/bgp/BgpConnectivityGraph.vue'
 import type { BgpAsnResult, BgpConsistencyResult, BgpWhoisResult } from '~~/shared/utils/bgp'
 import { buildBgpToolsExternalUrl, formatPortSpeed } from '~/utils/bgp-format'
 
-type AsnTab = 'overview' | 'prefixes' | 'peering' | 'consistency' | 'whois'
+type AsnTab = 'overview' | 'connectivity' | 'prefixes' | 'peering' | 'consistency' | 'whois'
 
 const props = defineProps<{
     data: BgpAsnResult
@@ -557,15 +507,12 @@ const bgpToolsUrl = computed(() => buildBgpToolsExternalUrl(props.data))
 
 const subTabs = computed<Array<{ id: AsnTab; label: string }>>(() => [
     { id: 'overview', label: 'Overview' },
+    { id: 'connectivity', label: 'Connectivity' },
     { id: 'prefixes', label: `Prefixes (${props.data.totalPrefixes})` },
     { id: 'peering', label: `IXPs (${props.data.peeringDb?.totalIxpCount ?? 0})` },
     { id: 'consistency', label: 'IRR Consistency' },
     { id: 'whois', label: 'WHOIS' },
 ])
-
-const maxLeftPower = computed(() => Math.max(1, ...props.data.neighbours.left.slice(0, 8).map(n => n.power)))
-const maxRightPower = computed(() => Math.max(1, ...props.data.neighbours.right.slice(0, 8).map(n => n.power)))
-const barWidth = (power: number, max: number) => Math.max(6, Math.round((power / max) * 100))
 
 const neighbourGroups = computed(() => [
     { id: 'left' as const, label: 'Upstreams / Left', items: props.data.neighbours.left },

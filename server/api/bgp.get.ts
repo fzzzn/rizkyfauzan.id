@@ -183,7 +183,7 @@ const ASN_RE = /^(?:AS)?(\d{1,10})$/i
 const MAX_ASN = 4_294_967_295
 const MAX_PREFIX_LIST = 250
 const MAX_CONSISTENCY_LIST = 200
-const MAX_LG_ROUTES = 120
+const MAX_LG_ROUTES = 180
 const MAX_RPKI_CHECKS = 4
 const MAX_IXP_LIST = 120
 const MAX_FAC_LIST = 100
@@ -311,9 +311,9 @@ async function fetchPeeringDbNetwork(asnNumber: number): Promise<BgpPeeringDbInf
   }
 }
 
-async function fetchPeeringDbNames(asnNumbers: number[]): Promise<Map<number, string>> {
+async function fetchPeeringDbNames(asnNumbers: number[], maxCount = 45): Promise<Map<number, string>> {
   const result = new Map<number, string>()
-  const unique = Array.from(new Set(asnNumbers)).slice(0, 45)
+  const unique = Array.from(new Set(asnNumbers)).slice(0, maxCount)
   if (!unique.length) return result
   try {
     const response = await fetch(`https://www.peeringdb.com/api/net?asn__in=${unique.join(',')}&fields=asn,name`, {
@@ -560,12 +560,35 @@ async function lookupLookingGlass(resource: string): Promise<BgpLookingGlassResu
     round++
   }
 
+  // Collect unique numeric ASNs observed across paths (prioritize right-to-left: origins & immediate upstreams).
+  const asnFreq = new Map<number, number>()
+  for (const route of routes) {
+    for (let i = route.asPath.length - 1; i >= 0; i--) {
+      const token = route.asPath[i]!
+      if (!/^\d+$/.test(token)) continue
+      const num = Number(token)
+      if (Number.isSafeInteger(num) && num >= 1 && num <= MAX_ASN) {
+        asnFreq.set(num, (asnFreq.get(num) ?? 0) + 1)
+      }
+    }
+  }
+  const topGraphAsns = Array.from(asnFreq.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 60)
+    .map(([asn]) => asn)
+  const nameMap = await fetchPeeringDbNames(topGraphAsns, 60)
+  const asnNames: Record<string, string> = {}
+  nameMap.forEach((name, num) => {
+    asnNames[`AS${num}`] = name
+  })
+
   return {
     kind: 'lg',
     resource,
     rrcCount: buckets.length,
     peerCount: totalPeers,
     routes,
+    asnNames,
     truncated: totalPeers > routes.length,
   }
 }

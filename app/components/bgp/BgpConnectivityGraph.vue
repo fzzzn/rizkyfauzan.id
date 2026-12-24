@@ -1,0 +1,432 @@
+<template>
+    <div class="space-y-3">
+        <!-- Diagram Frame -->
+        <div class="overflow-x-auto bg-surface border border-border rounded-lg p-3 sm:p-4">
+            <div v-if="layout.nodes.length === 0" class="py-10 text-center text-sm text-muted">
+                No graph edges match the current display options. Try lowering Minimum Paths.
+            </div>
+            <svg
+                v-else
+                ref="svgEl"
+                :viewBox="`0 0 ${layout.width} ${layout.height}`"
+                :style="{ maxWidth: `${Math.max(540, layout.width)}px` }"
+                class="bgp-graph-svg mx-auto block w-full h-auto border-2 border-fg/85 rounded-xs select-none"
+                role="img"
+                :aria-label="layout.title">
+                <defs>
+                    <marker
+                        :id="arrowId"
+                        viewBox="0 0 10 10"
+                        refX="8.5"
+                        refY="5"
+                        markerWidth="6.5"
+                        markerHeight="6.5"
+                        orient="auto-start-reverse">
+                        <path d="M 0 1 L 10 5 L 0 9 z" class="bgp-arrow-head" />
+                    </marker>
+                    <marker
+                        :id="arrowActiveId"
+                        viewBox="0 0 10 10"
+                        refX="8.5"
+                        refY="5"
+                        markerWidth="7"
+                        markerHeight="7"
+                        orient="auto-start-reverse">
+                        <path d="M 0 1 L 10 5 L 0 9 z" class="bgp-arrow-head-active" />
+                    </marker>
+                </defs>
+
+                <!-- Canvas background -->
+                <rect x="0" y="0" :width="layout.width" :height="layout.height" class="bgp-canvas-bg" />
+
+                <!-- Diagram Title -->
+                <text
+                    :x="layout.width / 2"
+                    y="24"
+                    text-anchor="middle"
+                    class="bgp-title">
+                    {{ layout.title }}
+                </text>
+
+                <!-- Cluster Shading (Origins / Tier 1 ISPs / Internet Exchanges) -->
+                <g v-for="cluster in visibleClusters" :key="cluster.id">
+                    <rect
+                        :x="cluster.x"
+                        :y="cluster.y"
+                        :width="cluster.width"
+                        :height="cluster.height"
+                        :class="`bgp-cluster-${cluster.id}`" />
+                    <text
+                        :x="cluster.x + cluster.width / 2"
+                        :y="cluster.y + 16"
+                        text-anchor="middle"
+                        class="bgp-cluster-label">
+                        {{ cluster.title }}
+                    </text>
+                </g>
+
+                <!-- Directed Edges -->
+                <g>
+                    <g v-for="edge in layout.edges" :key="edge.id">
+                        <path
+                            :d="edge.d"
+                            fill="none"
+                            :stroke-width="isEdgeHighlighted(edge) ? edge.strokeWidth + 0.8 : edge.strokeWidth"
+                            :marker-end="`url(#${isEdgeHighlighted(edge) ? arrowActiveId : arrowId})`"
+                            :class="[
+                                'bgp-edge transition-opacity duration-150',
+                                hoveredId && !isEdgeHighlighted(edge) ? 'opacity-15' : '',
+                                isEdgeHighlighted(edge) ? 'bgp-edge-active' : '',
+                            ]">
+                            <title>{{ edge.from }} → {{ edge.to }} ({{ edge.weight }} path{{ edge.weight === 1 ? '' : 's' }})</title>
+                        </path>
+                        <text
+                            v-if="showEdgeCounts"
+                            :x="edge.midX"
+                            :y="edge.midY - 3"
+                            text-anchor="middle"
+                            class="bgp-edge-label">
+                            {{ edge.weight }}
+                        </text>
+                    </g>
+                </g>
+
+                <!-- ASN Nodes -->
+                <g>
+                    <g
+                        v-for="node in layout.nodes"
+                        :key="node.id"
+                        :role="node.clickable ? 'button' : undefined"
+                        :tabindex="node.clickable ? 0 : undefined"
+                        :aria-label="node.clickable ? `${node.asn} ${node.fullName}` : node.label"
+                        :class="[
+                            'bgp-node transition-opacity duration-150',
+                            node.clickable ? 'cursor-pointer focus:outline-none' : '',
+                            hoveredId && !isNodeHighlighted(node.id) ? 'opacity-30' : '',
+                        ]"
+                        @mouseenter="hoveredId = node.id"
+                        @mouseleave="hoveredId = null"
+                        @focus="hoveredId = node.id"
+                        @blur="hoveredId = null"
+                        @click="node.clickable && $emit('select', node.asn)"
+                        @keydown.enter.prevent="node.clickable && $emit('select', node.asn)"
+                        @keydown.space.prevent="node.clickable && $emit('select', node.asn)">
+                        <title>{{ node.asn }} · {{ node.fullName }} ({{ node.pathCount }} path{{ node.pathCount === 1 ? '' : 's' }})</title>
+                        <rect
+                            :x="node.x"
+                            :y="node.y"
+                            :width="node.width"
+                            :height="node.height"
+                            :class="`bgp-node-box bgp-node-${node.kind}`" />
+                        <text
+                            v-if="node.id === 'IX_RS'"
+                            :x="node.x + node.width / 2"
+                            :y="node.y + node.height / 2 + 4"
+                            text-anchor="middle"
+                            class="bgp-node-name">
+                            {{ node.label }}
+                        </text>
+                        <template v-else>
+                            <text
+                                :x="node.x + 8"
+                                :y="node.y + 15"
+                                class="bgp-node-asn">
+                                {{ node.asn }}
+                            </text>
+                            <text
+                                :x="node.x + 8"
+                                :y="node.y + 30"
+                                class="bgp-node-name">
+                                {{ node.label || 'Unknown' }}
+                            </text>
+                        </template>
+                    </g>
+                </g>
+            </svg>
+        </div>
+
+        <!-- Graph Meta + Actions -->
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted">
+            <span>
+                {{ layout.nodes.length }} nodes · {{ layout.edges.length }} edges
+                <span v-if="layout.truncatedNodes > 0"> ({{ layout.truncatedNodes }} hidden by Max Nodes)</span>
+                · Hover to trace paths, click any AS box to inspect.
+            </span>
+            <button
+                v-if="layout.nodes.length"
+                type="button"
+                class="px-2.5 py-1 min-h-[44px] sm:min-h-0 rounded border border-border bg-bg/60 hover:bg-fg/5 text-fg cursor-pointer transition-colors"
+                @click="downloadSvg">
+                Download SVG
+            </button>
+        </div>
+
+        <!-- Chart Display Options (matching bgp.tools) -->
+        <details class="border border-border rounded-lg bg-bg/40">
+            <summary class="px-3.5 py-2.5 text-xs font-semibold text-fg cursor-pointer select-none hover:bg-fg/5">
+                Chart Display Options
+            </summary>
+            <div class="px-3.5 pb-3.5 pt-2 border-t border-border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <label class="flex items-center gap-2 cursor-pointer text-fg">
+                    <input v-model="showTier1Shading" type="checkbox" class="rounded border-border cursor-pointer">
+                    <span>Show Tier 1 / cluster shading</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer text-fg">
+                    <input v-model="collapseIxRs" type="checkbox" class="rounded border-border cursor-pointer">
+                    <span>Collapse IX Route Servers</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer text-fg">
+                    <input v-model="scaleEdgesByWeight" type="checkbox" class="rounded border-border cursor-pointer">
+                    <span>Scale arrows by path count</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer text-fg">
+                    <input v-model="showEdgeCounts" type="checkbox" class="rounded border-border cursor-pointer">
+                    <span>Show path counts on edges</span>
+                </label>
+                <div class="flex items-center gap-2">
+                    <label :for="minPathsId" class="text-muted shrink-0">Min paths:</label>
+                    <select
+                        :id="minPathsId"
+                        v-model.number="minEdgeWeight"
+                        class="px-2 py-1 rounded border border-border bg-surface text-fg font-mono text-xs cursor-pointer">
+                        <option :value="1">1 (all)</option>
+                        <option :value="2">2+</option>
+                        <option :value="3">3+</option>
+                        <option :value="5">5+</option>
+                    </select>
+                </div>
+                <div class="flex items-center gap-2">
+                    <label :for="maxNodesId" class="text-muted shrink-0">Max nodes:</label>
+                    <select
+                        :id="maxNodesId"
+                        v-model.number="maxNodes"
+                        class="px-2 py-1 rounded border border-border bg-surface text-fg font-mono text-xs cursor-pointer">
+                        <option :value="20">20</option>
+                        <option :value="35">35</option>
+                        <option :value="50">50</option>
+                    </select>
+                </div>
+            </div>
+        </details>
+    </div>
+</template>
+
+<script setup lang="ts">
+import { buildAsnGraph, buildPrefixGraph, type BgpGraphEdge, type BgpGraphOptions } from '~/utils/bgp-graph'
+import type { BgpAsnResult, BgpLookingGlassRoute } from '~~/shared/utils/bgp'
+
+const props = defineProps<{
+    mode: 'prefix' | 'asn'
+    resource: string
+    routes?: BgpLookingGlassRoute[]
+    asnNames?: Record<string, string>
+    asnData?: BgpAsnResult
+}>()
+
+defineEmits<{
+    select: [asn: string]
+}>()
+
+const uid = useId()
+const arrowId = `bgp-arrow-${uid}`
+const arrowActiveId = `bgp-arrow-active-${uid}`
+const minPathsId = `bgp-min-paths-${uid}`
+const maxNodesId = `bgp-max-nodes-${uid}`
+
+const svgEl = ref<SVGSVGElement | null>(null)
+const hoveredId = ref<string | null>(null)
+
+const showTier1Shading = ref(true)
+const collapseIxRs = ref(true)
+const scaleEdgesByWeight = ref(true)
+const showEdgeCounts = ref(false)
+const minEdgeWeight = ref(1)
+const maxNodes = ref(35)
+
+const options = computed<BgpGraphOptions>(() => ({
+    collapseIxRs: collapseIxRs.value,
+    minEdgeWeight: minEdgeWeight.value,
+    maxNodes: maxNodes.value,
+    scaleEdgesByWeight: scaleEdgesByWeight.value,
+}))
+
+const layout = computed(() => {
+    if (props.mode === 'asn' && props.asnData) {
+        return buildAsnGraph(props.asnData, options.value)
+    }
+    return buildPrefixGraph(props.resource, props.routes || [], props.asnNames || {}, options.value)
+})
+
+const visibleClusters = computed(() =>
+    showTier1Shading.value ? layout.value.clusters : [],
+)
+
+const connectedIds = computed(() => {
+    const id = hoveredId.value
+    const set = new Set<string>()
+    if (!id) return set
+    set.add(id)
+    for (const edge of layout.value.edges) {
+        if (edge.from === id) set.add(edge.to)
+        if (edge.to === id) set.add(edge.from)
+    }
+    return set
+})
+
+const isEdgeHighlighted = (edge: BgpGraphEdge) =>
+    Boolean(hoveredId.value && (edge.from === hoveredId.value || edge.to === hoveredId.value))
+
+const isNodeHighlighted = (id: string) =>
+    connectedIds.value.has(id)
+
+const downloadSvg = () => {
+    if (!svgEl.value) return
+    const clone = svgEl.value.cloneNode(true) as SVGSVGElement
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    const cs = getComputedStyle(svgEl.value)
+    const v = (name: string) => cs.getPropertyValue(name).trim()
+    const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style')
+    styleEl.textContent = [
+        `.bgp-canvas-bg{fill:${v('--g-bg')}}`,
+        `.bgp-title{fill:${v('--g-title')};font:600 13px ui-serif,Georgia,serif}`,
+        `.bgp-cluster-origins{fill:${v('--g-cluster-origins')}}`,
+        `.bgp-cluster-tier1{fill:${v('--g-cluster-tier1')}}`,
+        `.bgp-cluster-ix{fill:${v('--g-cluster-ix')}}`,
+        `.bgp-cluster-label{fill:${v('--g-cluster-label')};font:600 11px ui-serif,Georgia,serif}`,
+        `.bgp-edge{stroke:${v('--g-edge')}}`,
+        `.bgp-edge-active{stroke:${v('--g-edge-active')}}`,
+        `.bgp-arrow-head{fill:${v('--g-edge')}}`,
+        `.bgp-arrow-head-active{fill:${v('--g-edge-active')}}`,
+        `.bgp-edge-label{fill:${v('--g-edge-label')};font:9.5px ui-monospace,monospace}`,
+        `.bgp-node-box{fill:${v('--g-node-bg')};stroke:${v('--g-node-stroke')};stroke-width:1.25}`,
+        `.bgp-node-origin{stroke:${v('--g-origin-stroke')};stroke-width:1.6}`,
+        `.bgp-node-tier1{stroke:${v('--g-tier1-stroke')};stroke-width:1.4}`,
+        `.bgp-node-ix{stroke:${v('--g-ix-stroke')};stroke-width:1.4}`,
+        `.bgp-node-asn{fill:${v('--g-asn')};font:700 11px ui-monospace,monospace}`,
+        `.bgp-node-name{fill:${v('--g-name')};font:10px ui-sans-serif,system-ui,sans-serif}`,
+    ].join('')
+    clone.insertBefore(styleEl, clone.firstChild)
+    const serializer = new XMLSerializer()
+    const raw = serializer.serializeToString(clone)
+    const blob = new Blob([raw], { type: 'image/svg+xml;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `bgp-graph-${props.resource.replace(/[^a-z0-9.:-]+/gi, '_')}.svg`
+    link.click()
+    URL.revokeObjectURL(url)
+}
+</script>
+
+<style scoped>
+.bgp-graph-svg {
+    --g-bg: #ffffff;
+    --g-title: #0a0a0a;
+    --g-edge: #1f2937;
+    --g-edge-active: #0284c7;
+    --g-edge-label: #374151;
+    --g-node-bg: #ffffff;
+    --g-node-stroke: #18181b;
+    --g-origin-stroke: #16a34a;
+    --g-tier1-stroke: #0369a1;
+    --g-ix-stroke: #d946ef;
+    --g-asn: #0a0a0a;
+    --g-name: #3f3f46;
+    --g-cluster-origins: rgba(134, 239, 172, 0.72);
+    --g-cluster-tier1: rgba(173, 216, 230, 0.85);
+    --g-cluster-ix: rgba(216, 204, 242, 0.85);
+    --g-cluster-label: #18181b;
+    font-family: ui-serif, Georgia, 'Times New Roman', serif;
+}
+
+:global(.dark) .bgp-graph-svg {
+    --g-bg: #111113;
+    --g-title: #ededef;
+    --g-edge: #a1a1aa;
+    --g-edge-active: #38bdf8;
+    --g-edge-label: #d4d4d8;
+    --g-node-bg: #1b1b1f;
+    --g-node-stroke: #71717a;
+    --g-origin-stroke: #4ade80;
+    --g-tier1-stroke: #38bdf8;
+    --g-ix-stroke: #e879f9;
+    --g-asn: #fafafa;
+    --g-name: #c8c8cc;
+    --g-cluster-origins: rgba(16, 185, 129, 0.22);
+    --g-cluster-tier1: rgba(56, 189, 248, 0.18);
+    --g-cluster-ix: rgba(168, 85, 247, 0.22);
+    --g-cluster-label: #e4e4e7;
+}
+
+.bgp-canvas-bg {
+    fill: var(--g-bg);
+}
+.bgp-title {
+    fill: var(--g-title);
+    font-size: 13px;
+    font-weight: 600;
+}
+.bgp-cluster-origins {
+    fill: var(--g-cluster-origins);
+}
+.bgp-cluster-tier1 {
+    fill: var(--g-cluster-tier1);
+}
+.bgp-cluster-ix {
+    fill: var(--g-cluster-ix);
+}
+.bgp-cluster-label {
+    fill: var(--g-cluster-label);
+    font-size: 11px;
+    font-weight: 600;
+}
+.bgp-edge {
+    stroke: var(--g-edge);
+}
+.bgp-edge-active {
+    stroke: var(--g-edge-active);
+}
+.bgp-arrow-head {
+    fill: var(--g-edge);
+}
+.bgp-arrow-head-active {
+    fill: var(--g-edge-active);
+}
+.bgp-edge-label {
+    fill: var(--g-edge-label);
+    font-size: 9.5px;
+    font-family: var(--font-mono), ui-monospace, monospace;
+}
+.bgp-node-box {
+    fill: var(--g-node-bg);
+    stroke: var(--g-node-stroke);
+    stroke-width: 1.25;
+}
+.bgp-node-origin {
+    stroke: var(--g-origin-stroke);
+    stroke-width: 1.6;
+}
+.bgp-node-tier1 {
+    stroke: var(--g-tier1-stroke);
+    stroke-width: 1.4;
+}
+.bgp-node-ix {
+    stroke: var(--g-ix-stroke);
+    stroke-width: 1.4;
+}
+.bgp-node:focus-visible .bgp-node-box {
+    stroke-width: 2.5;
+    stroke: var(--g-edge-active);
+}
+.bgp-node-asn {
+    fill: var(--g-asn);
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--font-mono), ui-monospace, monospace;
+}
+.bgp-node-name {
+    fill: var(--g-name);
+    font-size: 10px;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+}
+</style>
