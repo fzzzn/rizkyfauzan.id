@@ -227,344 +227,29 @@
                 </div>
             </ClientOnly>
 
-            <!-- DNS & RDAP Lookup Tools -->
-            <section class="mt-8 bg-surface border border-border rounded-xl overflow-hidden" aria-label="Network diagnostic tools">
-                <div class="px-4 sm:px-6 pt-4 border-b border-border flex items-center gap-2" role="tablist" aria-label="Diagnostic tool">
-                    <button
-                        id="tab-dns"
-                        type="button"
-                        role="tab"
-                        :aria-selected="activeTool === 'dns'"
-                        aria-controls="panel-dns"
-                        :class="[
-                            'px-3 py-2.5 min-h-[44px] text-sm font-semibold border-b-2 transition-colors cursor-pointer -mb-px',
-                            activeTool === 'dns'
-                                ? 'border-fg text-fg'
-                                : 'border-transparent text-muted hover:text-fg',
-                        ]"
-                        @keydown.right.prevent="activeTool = 'whois'"
-                        @keydown.left.prevent="activeTool = 'whois'"
-                        @click="activeTool = 'dns'">
-                        DNS Lookup
-                    </button>
-                    <button
-                        id="tab-whois"
-                        type="button"
-                        role="tab"
-                        :aria-selected="activeTool === 'whois'"
-                        aria-controls="panel-whois"
-                        :class="[
-                            'px-3 py-2.5 min-h-[44px] text-sm font-semibold border-b-2 transition-colors cursor-pointer -mb-px',
-                            activeTool === 'whois'
-                                ? 'border-fg text-fg'
-                                : 'border-transparent text-muted hover:text-fg',
-                        ]"
-                        @keydown.right.prevent="activeTool = 'dns'"
-                        @keydown.left.prevent="activeTool = 'dns'"
-                        @click="activeTool = 'whois'">
-                        WHOIS / RDAP
-                    </button>
-                </div>
-
-                <!-- DNS Panel -->
-                <div v-show="activeTool === 'dns'" id="panel-dns" role="tabpanel" aria-labelledby="tab-dns" class="p-4 sm:p-6 space-y-4">
-                    <form class="flex flex-col sm:flex-row gap-2.5" @submit.prevent="runDnsLookup">
-                        <label for="dns-domain" class="sr-only">Domain name</label>
-                        <input
-                            id="dns-domain"
-                            v-model="dnsDomain"
-                            type="text"
-                            placeholder="rizkyfauzan.id"
-                            autocomplete="off"
-                            autocapitalize="off"
-                            spellcheck="false"
-                            class="flex-1 min-w-0 px-3 py-2 min-h-[44px] rounded-lg border border-border bg-bg text-fg placeholder:text-muted font-mono text-sm focus:outline-none focus:ring-2 focus:ring-inverse-bg">
-                        <label for="dns-type" class="sr-only">Record type</label>
-                        <select
-                            id="dns-type"
-                            v-model="dnsType"
-                            class="px-3 py-2 min-h-[44px] rounded-lg border border-border bg-bg text-fg font-mono text-sm cursor-pointer focus:outline-none focus:ring-2 focus:ring-inverse-bg">
-                            <option v-for="t in DNS_TYPES" :key="t" :value="t">{{ t }}</option>
-                        </select>
-                        <button
-                            type="submit"
-                            :disabled="dnsLoading || !dnsDomain.trim()"
-                            class="bg-inverse-bg text-inverse-fg px-5 py-2 min-h-[44px] rounded-lg hover:opacity-80 transition-opacity text-sm font-semibold cursor-pointer disabled:opacity-50 shrink-0">
-                            {{ dnsLoading ? 'Looking up...' : 'Lookup' }}
-                        </button>
-                    </form>
-
-                    <div v-if="dnsError" role="alert" class="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-sm text-red-700 dark:text-red-300">
-                        {{ dnsError }}
-                    </div>
-
-                    <div v-else-if="dnsResult" class="space-y-3">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
-                                <span class="text-fg font-bold">{{ dnsResult.name }} ({{ dnsResult.type }})</span>
-                                <span class="px-2 py-0.5 rounded-full border border-border text-muted">
-                                    {{ getDnsStatusLabel(dnsResult.status) }}
-                                </span>
-                                <span
-                                    v-if="dnsResult.flags?.ad"
-                                    class="px-2 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-bold">
-                                    DNSSEC Verified (AD)
-                                </span>
-                                <span v-if="dnsResult.flags?.tc" class="px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-bold">
-                                    Truncated (TC)
-                                </span>
-                                <span class="text-muted">{{ dnsResult.answers.length }} answer{{ dnsResult.answers.length === 1 ? '' : 's' }}</span>
-                                <span v-if="dnsLatencyMs !== null" class="text-muted">· {{ dnsLatencyMs }} ms</span>
-                            </div>
-                            <button
-                                type="button"
-                                class="text-xs font-mono text-muted hover:text-fg border border-border rounded-md px-2.5 py-1.5 min-h-[44px] sm:min-h-0 cursor-pointer transition-colors"
-                                @click="copyJson(dnsResult, 'dns')">
-                                {{ copiedJson === 'dns' ? 'Copied JSON' : 'Copy JSON' }}
-                            </button>
-                        </div>
-                        <div v-if="dnsResult.answers.length" class="overflow-x-auto border border-border rounded-lg">
-                            <table class="w-full text-left font-mono text-xs sm:text-sm">
-                                <thead class="bg-bg/70 text-muted border-b border-border">
-                                    <tr>
-                                        <th class="px-3 py-2 font-semibold">Name</th>
-                                        <th class="px-3 py-2 font-semibold">TTL</th>
-                                        <th class="px-3 py-2 font-semibold">Type</th>
-                                        <th class="px-3 py-2 font-semibold">Value</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y divide-border">
-                                    <tr v-for="(rec, idx) in dnsResult.answers" :key="`ans-${idx}`">
-                                        <td class="px-3 py-2 text-fg break-all">{{ rec.name }}</td>
-                                        <td class="px-3 py-2 text-muted whitespace-nowrap">{{ rec.TTL }}</td>
-                                        <td class="px-3 py-2 text-fg whitespace-nowrap">{{ dnsTypeLabel(rec.type) }}</td>
-                                        <td class="px-3 py-2 text-secondary break-all">{{ rec.data }}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                        <p v-else class="text-sm text-muted">
-                            No {{ dnsResult.type }} records returned for {{ dnsResult.name }}.
+            <!-- Link to dedicated Network Tools page -->
+            <section class="mt-8 bg-surface border border-border rounded-xl p-4 sm:p-6 space-y-4" aria-label="Network tools">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div>
+                        <h2 class="text-base font-bold text-fg">Network Tools</h2>
+                        <p class="text-xs text-muted mt-0.5">
+                            DNS, RDAP/WHOIS, IP/ASN lookup, CIDR subnetting, IPv6 PTR, HTTP headers, BGP/RPKI, and MAC to EUI-64.
                         </p>
-                        <div v-if="dnsResult.authority?.length" class="space-y-1.5">
-                            <p class="text-xs font-mono uppercase tracking-wider text-muted">Authority</p>
-                            <div class="overflow-x-auto border border-border rounded-lg">
-                                <table class="w-full text-left font-mono text-xs sm:text-sm">
-                                    <tbody class="divide-y divide-border">
-                                        <tr v-for="(rec, idx) in dnsResult.authority" :key="`auth-${idx}`">
-                                            <td class="px-3 py-2 text-fg break-all">{{ rec.name }}</td>
-                                            <td class="px-3 py-2 text-muted whitespace-nowrap">{{ rec.TTL }}</td>
-                                            <td class="px-3 py-2 text-fg whitespace-nowrap">{{ dnsTypeLabel(rec.type) }}</td>
-                                            <td class="px-3 py-2 text-secondary break-all">{{ rec.data }}</td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                        <details class="border border-border rounded-lg bg-bg/40">
-                            <summary class="px-3 py-2 text-xs font-mono text-muted hover:text-fg cursor-pointer select-none">
-                                Raw DNS JSON
-                            </summary>
-                            <pre class="p-3 pt-0 text-xs font-mono text-secondary overflow-x-auto">{{ JSON.stringify(dnsResult, null, 2) }}</pre>
-                        </details>
                     </div>
-
-                    <p v-else class="text-xs text-muted">
-                        Queries Cloudflare DNS-over-HTTPS via <code>/api/dns</code>. Enter a domain above and press Lookup.
-                    </p>
+                    <NuxtLink
+                        to="/tools"
+                        class="bg-inverse-bg text-inverse-fg px-4 py-2 min-h-[44px] sm:min-h-0 rounded-lg hover:opacity-80 transition-opacity text-sm font-semibold inline-flex items-center justify-center shrink-0">
+                        Open /tools →
+                    </NuxtLink>
                 </div>
-
-                <!-- WHOIS / RDAP Panel -->
-                <div v-show="activeTool === 'whois'" id="panel-whois" role="tabpanel" aria-labelledby="tab-whois" class="p-4 sm:p-6 space-y-4">
-                    <form class="flex flex-col sm:flex-row gap-2.5" @submit.prevent="runWhoisLookup">
-                        <label for="whois-domain" class="sr-only">Domain name</label>
-                        <input
-                            id="whois-domain"
-                            v-model="whoisDomain"
-                            type="text"
-                            placeholder="cloudflare.com"
-                            autocomplete="off"
-                            autocapitalize="off"
-                            spellcheck="false"
-                            class="flex-1 min-w-0 px-3 py-2 min-h-[44px] rounded-lg border border-border bg-bg text-fg placeholder:text-muted font-mono text-sm focus:outline-none focus:ring-2 focus:ring-inverse-bg">
-                        <button
-                            type="submit"
-                            :disabled="whoisLoading || !whoisDomain.trim()"
-                            class="bg-inverse-bg text-inverse-fg px-5 py-2 min-h-[44px] rounded-lg hover:opacity-80 transition-opacity text-sm font-semibold cursor-pointer disabled:opacity-50 shrink-0">
-                            {{ whoisLoading ? 'Looking up...' : 'Lookup' }}
-                        </button>
-                    </form>
-
-                    <div v-if="whoisError" role="alert" class="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-sm text-red-700 dark:text-red-300">
-                        {{ whoisError }}
-                    </div>
-
-                    <div v-else-if="whoisResult" class="space-y-4">
-                        <!-- Summary Header -->
-                        <div class="p-4 rounded-lg border border-border bg-bg/40 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                            <div class="min-w-0 space-y-1.5">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <h2 class="text-lg font-mono font-bold text-fg break-all">{{ whoisResult.domain }}</h2>
-                                    <span
-                                        v-if="whoisResult.dnssec !== null"
-                                        :class="[
-                                            'text-xs font-mono font-bold px-2 py-0.5 rounded-full border',
-                                            whoisResult.dnssec
-                                                ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-400'
-                                                : 'border-border text-muted',
-                                        ]">
-                                        {{ whoisResult.dnssec ? 'DNSSEC Signed' : 'DNSSEC Unsigned' }}
-                                    </span>
-                                    <span v-if="domainAgeLabel" class="text-xs font-mono px-2 py-0.5 rounded-full border border-border text-muted">
-                                        {{ domainAgeLabel }}
-                                    </span>
-                                    <span v-if="domainExpiryLabel" class="text-xs font-mono px-2 py-0.5 rounded-full border border-border text-muted">
-                                        {{ domainExpiryLabel }}
-                                    </span>
-                                </div>
-                                <p v-if="whoisResult.handle || whoisLatencyMs !== null" class="text-xs font-mono text-muted break-all">
-                                    <span v-if="whoisResult.handle">Handle: {{ whoisResult.handle }}</span>
-                                    <span v-if="whoisResult.handle && whoisLatencyMs !== null"> · </span>
-                                    <span v-if="whoisLatencyMs !== null">{{ whoisLatencyMs }} ms</span>
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                class="text-xs font-mono text-muted hover:text-fg border border-border rounded-md px-3 py-1.5 min-h-[44px] sm:min-h-0 cursor-pointer transition-colors shrink-0"
-                                @click="copyJson(whoisResult, 'whois')">
-                                {{ copiedJson === 'whois' ? 'Copied JSON' : 'Copy JSON' }}
-                            </button>
-                        </div>
-
-                        <!-- Registrar & Contacts -->
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                            <div class="p-3.5 rounded-lg border border-border bg-bg/40 space-y-1.5">
-                                <p class="text-xs font-mono uppercase tracking-wider text-muted">Registrar</p>
-                                <p class="font-semibold text-fg">{{ whoisResult.registrar || 'Unavailable' }}</p>
-                                <ul v-if="whoisResult.registrarIds?.length" class="space-y-0.5 text-xs font-mono text-muted">
-                                    <li v-for="pub in whoisResult.registrarIds" :key="`${pub.type}-${pub.identifier}`">
-                                        {{ pub.type }}: <span class="text-fg">{{ pub.identifier }}</span>
-                                    </li>
-                                </ul>
-                                <div v-if="whoisResult.registrarEmail || whoisResult.registrarPhone" class="pt-1 space-y-0.5 text-xs font-mono text-secondary break-all">
-                                    <p v-if="whoisResult.registrarEmail">
-                                        <a :href="`mailto:${whoisResult.registrarEmail}`" class="underline underline-offset-2 hover:text-fg">{{ whoisResult.registrarEmail }}</a>
-                                    </p>
-                                    <p v-if="whoisResult.registrarPhone">{{ whoisResult.registrarPhone }}</p>
-                                </div>
-                            </div>
-
-                            <div class="p-3.5 rounded-lg border border-border bg-bg/40 space-y-1.5">
-                                <p class="text-xs font-mono uppercase tracking-wider text-muted">Abuse Contact</p>
-                                <div v-if="whoisResult.abuseEmail || whoisResult.abusePhone" class="space-y-1 text-xs font-mono text-secondary break-all">
-                                    <p v-if="whoisResult.abuseEmail">
-                                        Email: <a :href="`mailto:${whoisResult.abuseEmail}`" class="text-fg underline underline-offset-2 hover:text-muted">{{ whoisResult.abuseEmail }}</a>
-                                    </p>
-                                    <p v-if="whoisResult.abusePhone">
-                                        Phone: <span class="text-fg">{{ whoisResult.abusePhone }}</span>
-                                    </p>
-                                </div>
-                                <p v-else class="text-xs text-muted">Not published in RDAP response.</p>
-                            </div>
-                        </div>
-
-                        <!-- Lifecycle Events -->
-                        <div class="p-3.5 rounded-lg border border-border bg-bg/40 space-y-2.5">
-                            <p class="text-xs font-mono uppercase tracking-wider text-muted">Domain Timeline (UTC)</p>
-                            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs font-mono">
-                                <div>
-                                    <dt class="text-muted">Registered</dt>
-                                    <dd class="text-fg mt-0.5">{{ formatUtcTimestamp(whoisResult.created) }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-muted">Expires</dt>
-                                    <dd class="text-fg mt-0.5">{{ formatUtcTimestamp(whoisResult.expires) }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-muted">Last Changed</dt>
-                                    <dd class="text-fg mt-0.5">{{ formatUtcTimestamp(whoisResult.updated) }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-muted">RDAP Database Updated</dt>
-                                    <dd class="text-fg mt-0.5">{{ formatUtcTimestamp(whoisResult.rdapUpdated || null) }}</dd>
-                                </div>
-                            </dl>
-                        </div>
-
-                        <!-- DNSSEC DS Records -->
-                        <div v-if="whoisResult.dnssecDs?.length" class="p-3.5 rounded-lg border border-border bg-bg/40 space-y-2">
-                            <p class="text-xs font-mono uppercase tracking-wider text-muted">
-                                DNSSEC DS Records ({{ whoisResult.dnssecDs.length }})
-                            </p>
-                            <div class="space-y-2">
-                                <div
-                                    v-for="(ds, idx) in whoisResult.dnssecDs"
-                                    :key="`ds-${ds.keyTag}-${idx}`"
-                                    class="p-2.5 rounded border border-border bg-surface text-xs font-mono space-y-1">
-                                    <div class="flex flex-wrap gap-x-4 gap-y-1">
-                                        <span class="text-muted">Key Tag: <strong class="text-fg">{{ ds.keyTag }}</strong></span>
-                                        <span class="text-muted">Algorithm: <strong class="text-fg">{{ getDnssecAlgorithmLabel(ds.algorithm) }}</strong></span>
-                                        <span class="text-muted">Digest Type: <strong class="text-fg">{{ getDnssecDigestLabel(ds.digestType) }}</strong></span>
-                                    </div>
-                                    <p class="text-secondary break-all">{{ ds.digest }}</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Name Servers -->
-                        <div v-if="whoisResult.nameservers.length" class="p-3.5 rounded-lg border border-border bg-bg/40 space-y-2">
-                            <p class="text-xs font-mono uppercase tracking-wider text-muted">
-                                Name Servers ({{ whoisResult.nameservers.length }})
-                            </p>
-                            <div class="flex flex-wrap gap-2">
-                                <span v-for="ns in whoisResult.nameservers" :key="ns" class="text-xs font-mono px-2.5 py-1 rounded border border-border bg-surface text-fg">
-                                    {{ ns }}
-                                </span>
-                            </div>
-                        </div>
-
-                        <!-- EPP Status Codes -->
-                        <div v-if="whoisResult.status.length" class="p-3.5 rounded-lg border border-border bg-bg/40 space-y-2">
-                            <p class="text-xs font-mono uppercase tracking-wider text-muted">
-                                EPP Status Codes ({{ whoisResult.status.length }})
-                            </p>
-                            <ul class="space-y-1.5 text-xs">
-                                <li v-for="st in whoisResult.status" :key="st" class="flex flex-col sm:flex-row sm:items-baseline sm:gap-2">
-                                    <span class="font-mono font-semibold text-fg shrink-0">{{ st }}</span>
-                                    <span v-if="getEppStatusDescription(st)" class="text-muted">{{ getEppStatusDescription(st) }}</span>
-                                </li>
-                            </ul>
-                        </div>
-
-                        <!-- Authoritative RDAP Sources -->
-                        <div v-if="whoisResult.links?.length" class="p-3.5 rounded-lg border border-border bg-bg/40 space-y-1.5">
-                            <p class="text-xs font-mono uppercase tracking-wider text-muted">RDAP Sources</p>
-                            <ul class="space-y-1 text-xs font-mono">
-                                <li v-for="link in whoisResult.links" :key="link.href" class="flex flex-wrap items-center gap-2">
-                                    <span class="uppercase text-muted">{{ link.rel === 'self' ? 'Registry' : 'Registrar' }}:</span>
-                                    <a
-                                        :href="link.href"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        class="text-fg underline underline-offset-2 hover:text-muted break-all">
-                                        {{ extractRdapHost(link.href) }}
-                                    </a>
-                                </li>
-                            </ul>
-                        </div>
-
-                        <!-- Raw RDAP JSON -->
-                        <details class="border border-border rounded-lg bg-bg/40">
-                            <summary class="px-3 py-2 text-xs font-mono text-muted hover:text-fg cursor-pointer select-none">
-                                Raw RDAP JSON
-                            </summary>
-                            <pre class="p-3 pt-0 text-xs font-mono text-secondary overflow-x-auto">{{ JSON.stringify(whoisResult, null, 2) }}</pre>
-                        </details>
-                    </div>
-
-                    <p v-else class="text-xs text-muted">
-                        Queries live domain registration records via RDAP (<code>/api/whois</code>). Enter a domain above and press Lookup.
-                    </p>
+                <div class="flex flex-wrap gap-2">
+                    <NuxtLink
+                        v-for="tool in quickTools"
+                        :key="tool.id"
+                        :to="`/tools?tool=${tool.id}`"
+                        class="px-3 py-1.5 min-h-[44px] sm:min-h-0 inline-flex items-center rounded-lg border border-border bg-bg/60 hover:bg-fg/5 text-xs font-mono text-secondary hover:text-fg transition-colors">
+                        {{ tool.label }}
+                    </NuxtLink>
                 </div>
             </section>
         </div>
@@ -573,16 +258,17 @@
 
 <script setup lang="ts">
 import { probeIpFamily, type IpFamily } from '~/utils/ip-probe'
-import { DNS_TYPE_NAMES, DNS_TYPES } from '~/utils/terminal'
-import {
-    extractRdapHost,
-    formatRelativeAge,
-    formatUtcTimestamp,
-    getDnsStatusLabel,
-    getDnssecAlgorithmLabel,
-    getDnssecDigestLabel,
-    getEppStatusDescription,
-} from '~/utils/network-format'
+
+const quickTools = [
+    { id: 'dns', label: 'DNS Lookup' },
+    { id: 'whois', label: 'WHOIS / RDAP' },
+    { id: 'ip', label: 'IP / ASN' },
+    { id: 'subnet', label: 'Subnet Calc' },
+    { id: 'ipv6', label: 'IPv6 Helper' },
+    { id: 'headers', label: 'HTTP Headers' },
+    { id: 'bgp', label: 'BGP / RPKI' },
+    { id: 'mac', label: 'MAC / EUI-64' },
+]
 
 interface NetworkInfo {
     ip: string
@@ -634,54 +320,8 @@ interface SecondaryIpInfo {
     location: string | null
 }
 
-interface DnsRecord {
-    name: string
-    type: number
-    TTL: number
-    data: string
-}
-
-interface DnsLookupResponse {
-    name: string
-    type: string
-    status: number
-    flags?: {
-        tc: boolean
-        rd: boolean
-        ra: boolean
-        ad: boolean
-        cd: boolean
-    }
-    answers: DnsRecord[]
-    authority?: DnsRecord[]
-}
-
-interface WhoisLookupResponse {
-    domain: string
-    unicodeDomain?: string | null
-    handle?: string | null
-    registrar: string | null
-    registrarHandle?: string | null
-    registrarIds?: Array<{ type: string; identifier: string }>
-    registrarEmail?: string | null
-    registrarPhone?: string | null
-    abuseEmail?: string | null
-    abusePhone?: string | null
-    status: string[]
-    created: string | null
-    updated: string | null
-    expires: string | null
-    rdapUpdated?: string | null
-    events?: Array<{ action: string; date: string }>
-    nameservers: string[]
-    dnssec: boolean | null
-    dnssecDs?: Array<{ keyTag: number; algorithm: number; digestType: number; digest: string }>
-    links?: Array<{ rel: string; href: string }>
-}
-
 const copied = ref(false)
 const copiedSecondary = ref(false)
-const copiedJson = ref<'dns' | 'whois' | null>(null)
 const secondaryInfo = ref<SecondaryIpInfo | null>(null)
 const secondaryLabel = ref<IpFamily>('IPv4')
 const secondaryProbeHost = ref('')
@@ -693,38 +333,6 @@ const rechecking = ref(false)
 const pinging = ref(false)
 const pingError = ref('')
 const latencyStats = ref<{ min: number; avg: number; samples: number[] } | null>(null)
-
-const activeTool = ref<'dns' | 'whois'>('dns')
-const dnsDomain = ref('rizkyfauzan.id')
-const dnsType = ref('A')
-const dnsLoading = ref(false)
-const dnsError = ref('')
-const dnsResult = ref<DnsLookupResponse | null>(null)
-const dnsLatencyMs = ref<number | null>(null)
-
-const whoisDomain = ref('cloudflare.com')
-const whoisLoading = ref(false)
-const whoisError = ref('')
-const whoisResult = ref<WhoisLookupResponse | null>(null)
-const whoisLatencyMs = ref<number | null>(null)
-let jsonCopyTimer: ReturnType<typeof setTimeout> | null = null
-
-const dnsTypeLabel = (type: number) => DNS_TYPE_NAMES[type] || `TYPE${type}`
-const domainAgeLabel = computed(() => formatRelativeAge(whoisResult.value?.created || null, 'past'))
-const domainExpiryLabel = computed(() => formatRelativeAge(whoisResult.value?.expires || null, 'future'))
-
-const copyJson = async (payload: unknown, target: 'dns' | 'whois') => {
-    try {
-        await navigator.clipboard.writeText(JSON.stringify(payload, null, 2))
-        copiedJson.value = target
-        if (jsonCopyTimer) clearTimeout(jsonCopyTimer)
-        jsonCopyTimer = setTimeout(() => {
-            copiedJson.value = null
-        }, 2000)
-    } catch {
-        // Ignore clipboard errors in restricted contexts.
-    }
-}
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 let secondaryCopyTimer: ReturnType<typeof setTimeout> | null = null
 let activeProbeController: AbortController | null = null
@@ -837,46 +445,6 @@ const recheckConnection = async () => {
     }
 }
 
-const runDnsLookup = async () => {
-    const domain = dnsDomain.value.trim()
-    if (!domain || dnsLoading.value) return
-    dnsLoading.value = true
-    dnsError.value = ''
-    dnsResult.value = null
-    dnsLatencyMs.value = null
-    const start = performance.now()
-    try {
-        dnsResult.value = await $fetch<DnsLookupResponse>('/api/dns', {
-            query: { name: domain, type: dnsType.value },
-        })
-        dnsLatencyMs.value = Math.max(1, Math.round(performance.now() - start))
-    } catch (err) {
-        dnsError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage || 'DNS lookup failed.'
-    } finally {
-        dnsLoading.value = false
-    }
-}
-
-const runWhoisLookup = async () => {
-    const domain = whoisDomain.value.trim()
-    if (!domain || whoisLoading.value) return
-    whoisLoading.value = true
-    whoisError.value = ''
-    whoisResult.value = null
-    whoisLatencyMs.value = null
-    const start = performance.now()
-    try {
-        whoisResult.value = await $fetch<WhoisLookupResponse>('/api/whois', {
-            query: { domain },
-        })
-        whoisLatencyMs.value = Math.max(1, Math.round(performance.now() - start))
-    } catch (err) {
-        whoisError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage || 'RDAP lookup failed.'
-    } finally {
-        whoisLoading.value = false
-    }
-}
-
 const runPingTest = async () => {
     if (pinging.value) return
     pinging.value = true
@@ -918,6 +486,5 @@ onUnmounted(() => {
     abortActiveProbe()
     if (copyTimer) clearTimeout(copyTimer)
     if (secondaryCopyTimer) clearTimeout(secondaryCopyTimer)
-    if (jsonCopyTimer) clearTimeout(jsonCopyTimer)
 })
 </script>

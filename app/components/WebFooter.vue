@@ -50,6 +50,10 @@ const menuItems: MenuItem[] = [
         href: "/net",
     },
     {
+        menu: "Tools",
+        href: "/tools",
+    },
+    {
         menu: "Notes",
         href: "https://notes.rizkyfauzan.id",
         external: true,

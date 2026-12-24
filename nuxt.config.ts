@@ -183,6 +183,7 @@ export default defineNuxtConfig({
             { title: "Contact", href: "/contact", description: "Email, LinkedIn, X, Instagram, Telegram, live Discord status, and local Yogyakarta (WIB) time." },
             { title: "Guestbook", href: "/guestbook", description: "Public guestbook with Google, GitHub, and Discord OAuth." },
             { title: "Network Info", href: "/net", description: "Live visitor IPv4/IPv6 dual-stack, ASN, TLS, Cloudflare PoP inspector, and edge RTT test." },
+            { title: "Network Tools", href: "/tools", description: "DNS/PTR, RDAP/WHOIS, IP/ASN lookup, IPv4/IPv6 CIDR calculator, IPv6 normalizer, HTTP headers checker, BGP/RPKI lookup, and MAC to EUI-64 converter." },
             { title: "Notes", href: "https://notes.rizkyfauzan.id", description: "Technical notes and documentation." },
           ],
         },
@@ -227,7 +228,7 @@ export default defineNuxtConfig({
   },
   robots: {
     allow: "/",
-    disallow: ["/api/auth/", "/api/dns", "/api/whois", "/api/ip-info", "/api/network", "/api/haste"],
+    disallow: ["/api/auth/", "/api/dns", "/api/whois", "/api/ip-info", "/api/network", "/api/headers", "/api/bgp", "/api/haste"],
     // /api/guestbook is public; auth and utility endpoints are excluded from crawling.
     // The page-level robots meta is `seo.meta.robots` below, which
     // nuxt-seo-utils turns into a per-page tag. @nuxtjs/robots also owns the

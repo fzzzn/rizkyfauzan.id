@@ -1,6 +1,6 @@
 import { featuredProjects, resumeTranslations } from '../data/resume.ts'
 
-export const VALID_ROUTES = ['/', '/about', '/projects', '/achievements', '/certificates', '/contact', '/guestbook', '/resume', '/net', '/credits']
+export const VALID_ROUTES = ['/', '/about', '/projects', '/achievements', '/certificates', '/contact', '/guestbook', '/resume', '/net', '/tools', '/credits']
 
 export const ETC_FILES = ['/etc/os-release', '/etc/motd', '/etc/hosts']
 export const HOME_FILES = ['about.txt', 'projects.txt', 'skills.txt', 'certs.txt', 'contact.txt']
@@ -50,7 +50,7 @@ export const VIRTUAL_FILES: Record<string, () => string> = {
 }
 
 export const CAT_TARGETS = Object.keys(VIRTUAL_FILES)
-export const DNS_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SOA', 'CAA']
+export const DNS_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SOA', 'CAA', 'PTR']
 export const DNS_TYPE_NAMES: Record<number, string> = {
     1: 'A',
     2: 'NS',

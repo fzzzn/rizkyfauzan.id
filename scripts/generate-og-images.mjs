@@ -78,6 +78,13 @@ const PAGES = [
     title: 'IPv6 & Edge Inspector',
     description: 'Live IPv4/IPv6, ASN, TLS, and Cloudflare edge PoP details for your connection.',
   },
+  {
+    slug: 'tools',
+    path: '/tools',
+    eyebrow: 'NETWORK TOOLS',
+    title: 'DNS, BGP & Subnet Lab',
+    description: 'DNS/PTR, RDAP, IP/ASN, CIDR subnetting, IPv6, HTTP headers, BGP/RPKI, and EUI-64.',
+  },
 ]
 
 const escapeXml = (str) =>
