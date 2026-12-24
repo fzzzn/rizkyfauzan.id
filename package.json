@@ -5,7 +5,7 @@
   "engines": {
     "node": ">=26.0.0"
   },
-  "packageManager": "npm@10.9.11",
+  "packageManager": "npm@11.21.3",
   "scripts": {
     "build": "nuxt build",
     "build:cf-pages": "nuxt build --preset=cloudflare_pages",

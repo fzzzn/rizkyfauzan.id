@@ -174,6 +174,8 @@
 </template>
 
 <script setup lang="ts">
+import { probeIpFamily, type IpFamily } from '~/utils/ip-probe'
+
 interface NetworkInfo {
     ip: string
     ipVersion: 'IPv6' | 'IPv4' | 'local'
@@ -208,32 +210,10 @@ interface SecondaryIpInfo {
     location: string | null
 }
 
-const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/
-const IPV6_RE = /^[0-9a-f:]+$/i
-
-const STACK_PROBES = {
-    IPv4: [
-        { host: 'ipv4.icanhazip.com', url: 'https://ipv4.icanhazip.com', format: 'text' as const },
-        { host: 'api4.ipify.org', url: 'https://api4.ipify.org?format=json', format: 'json' as const },
-    ],
-    IPv6: [
-        { host: 'ipv6.icanhazip.com', url: 'https://ipv6.icanhazip.com', format: 'text' as const },
-        { host: 'api6.ipify.org', url: 'https://api6.ipify.org?format=json', format: 'json' as const },
-    ],
-}
-
-const isValidIpForFamily = (value: string, family: 'IPv4' | 'IPv6'): boolean => {
-    if (family === 'IPv4') {
-        if (!IPV4_RE.test(value)) return false
-        return value.split('.').every(octet => Number(octet) <= 255)
-    }
-    return value.includes(':') && IPV6_RE.test(value)
-}
-
 const copied = ref(false)
 const copiedSecondary = ref(false)
 const secondaryInfo = ref<SecondaryIpInfo | null>(null)
-const secondaryLabel = ref<'IPv4' | 'IPv6'>('IPv4')
+const secondaryLabel = ref<IpFamily>('IPv4')
 const secondaryLookupPending = ref(false)
 const stackState = ref<'idle' | 'checking' | 'dual' | 'single' | 'local'>('idle')
 const activeProbeHost = ref('')
@@ -259,26 +239,6 @@ const abortActiveProbe = () => {
     }
 }
 
-const fetchProbeIp = async (
-    probe: { url: string; format: 'json' | 'text' },
-    family: 'IPv4' | 'IPv6',
-    controller: AbortController,
-): Promise<string> => {
-    const timer = setTimeout(() => controller.abort(), 3000)
-    try {
-        const res = await fetch(probe.url, { signal: controller.signal, cache: 'no-store' })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const raw = probe.format === 'json'
-            ? ((await res.json() as { ip?: unknown })?.ip)
-            : await res.text()
-        const ip = typeof raw === 'string' ? raw.trim() : ''
-        if (!isValidIpForFamily(ip, family)) throw new Error('Invalid IP response')
-        return ip
-    } finally {
-        clearTimeout(timer)
-    }
-}
-
 const detectAlternateStack = async (primary: NetworkInfo) => {
     abortActiveProbe()
     const runId = ++probeRunId
@@ -288,43 +248,37 @@ const detectAlternateStack = async (primary: NetworkInfo) => {
         return
     }
 
-    const family: 'IPv4' | 'IPv6' = primary.ipVersion === 'IPv6' ? 'IPv4' : 'IPv6'
+    const family: IpFamily = primary.ipVersion === 'IPv6' ? 'IPv4' : 'IPv6'
     secondaryLabel.value = family
     stackState.value = 'checking'
     checkedProbeHosts.value = []
 
-    let detectedIp: string | null = null
-    for (const probe of STACK_PROBES[family]) {
-        if (runId !== probeRunId) return
-        activeProbeHost.value = probe.host
-        checkedProbeHosts.value.push(probe.host)
-        const controller = new AbortController()
-        activeProbeController = controller
-        try {
-            detectedIp = await fetchProbeIp(probe, family, controller)
-            break
-        } catch {
-            // Try fallback probe on error, block, or timeout.
-        } finally {
-            if (activeProbeController === controller) {
-                activeProbeController = null
-            }
-        }
+    const controller = new AbortController()
+    activeProbeController = controller
+    const result = await probeIpFamily(family, {
+        signal: controller.signal,
+        onAttempt: (host) => {
+            if (runId === probeRunId) activeProbeHost.value = host
+        },
+    })
+    if (activeProbeController === controller) {
+        activeProbeController = null
     }
-
     if (runId !== probeRunId) return
 
-    if (!detectedIp || detectedIp.toLowerCase() === primary.ip.toLowerCase()) {
+    checkedProbeHosts.value = result.checkedHosts
+
+    if (!result.ip || result.ip.toLowerCase() === primary.ip.toLowerCase()) {
         stackState.value = 'single'
         return
     }
 
-    secondaryInfo.value = { ip: detectedIp, asn: null, organization: null, location: null }
+    secondaryInfo.value = { ip: result.ip, asn: null, organization: null, location: null }
     stackState.value = 'dual'
     secondaryLookupPending.value = true
 
     try {
-        const details = await $fetch<SecondaryIpInfo>('/api/ip-info', { query: { ip: detectedIp } })
+        const details = await $fetch<SecondaryIpInfo>('/api/ip-info', { query: { ip: result.ip } })
         if (runId === probeRunId) {
             secondaryInfo.value = details
         }

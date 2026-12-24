@@ -11,6 +11,7 @@ interface DohAnswer {
 interface DohResponse {
   Status: number
   Answer?: DohAnswer[]
+  Authority?: DohAnswer[]
 }
 
 export default defineEventHandler(async (event) => {
@@ -51,6 +52,7 @@ export default defineEventHandler(async (event) => {
       type,
       status: res.Status,
       answers: res.Answer || [],
+      authority: res.Authority || [],
     }
   } catch (err) {
     console.error('DoH lookup error:', err)
