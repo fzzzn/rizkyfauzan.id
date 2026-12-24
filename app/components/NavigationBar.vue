@@ -1,8 +1,8 @@
 <template>
 	<header class="sticky top-0 z-10 lg:static lg:z-auto bg-bg">
-		<div class="px-6 py-5 border-b border-line shrink-0">
-			<div class="flex items-center justify-between w-full max-lg:relative">
-				<div class="flex items-center gap-4">
+		<div class="px-4 sm:px-6 py-4 sm:py-5 border-b border-line shrink-0">
+			<div class="flex items-center justify-between gap-2 w-full lg:relative">
+				<div class="flex items-center gap-4 shrink-0">
 					<div class="p-1 rounded-lg items-center transition-transform duration-300">
 						<side-bar />
 					</div>
@@ -11,9 +11,9 @@
 					</NuxtLink>
 				</div>
 
-				<!-- Mobile -->
-				<NuxtLink to="/" class="flex lg:hidden items-center absolute left-1/2 transform -translate-x-1/2">
-					<span class="text-base sm:text-xl uppercase font-[Inter] font-black tracking-tighter">rizkyfauzan.id</span>
+				<!-- Mobile: flows in flex row so it can never overlap menu or action buttons -->
+				<NuxtLink to="/" class="flex lg:hidden items-center justify-center flex-1 min-w-0">
+					<span class="text-sm sm:text-xl uppercase font-[Inter] font-black tracking-tighter truncate">rizkyfauzan.id</span>
 				</NuxtLink>
 
 				<!-- Desktop menu: absolutely centered, independent of logo and theme button.
@@ -30,7 +30,7 @@ v-for="item in navItems" :key="item.title" :to="item.href" :class="[
 					</NuxtLink>
 				</nav>
 
-				<div class="flex items-center gap-2">
+				<div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
 					<button
 						type="button"
 						class="inline-flex items-center justify-center gap-1.5 h-8 w-8 sm:w-auto sm:px-2.5 text-xs font-mono leading-none text-muted hover:text-fg hover:bg-fg/5 border border-border rounded-md transition-colors cursor-pointer"

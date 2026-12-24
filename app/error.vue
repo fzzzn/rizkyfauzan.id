@@ -1,5 +1,5 @@
 <template>
-  <div ref="pageRef" class="h-dvh lg:py-6 lg:px-6 flex flex-col transition-all duration-400" :class="{ 'opacity-0 blur-sm': leaving }">
+  <div ref="pageRef" class="min-h-dvh lg:h-dvh lg:py-6 lg:px-6 flex flex-col transition-all duration-400" :class="{ 'opacity-0 blur-sm': leaving }">
     <div class="flex-1 flex flex-col lg:rounded-xl lg:border lg:border-line lg:overflow-hidden relative">
       <navigation-bar />
       <main class="flex-1 flex items-center justify-center p-6">

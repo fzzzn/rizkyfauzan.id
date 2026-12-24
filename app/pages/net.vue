@@ -5,21 +5,32 @@
             description="Your live connection details as seen from the Cloudflare edge." />
 
         <div class="max-w-3xl mx-auto mb-16">
-            <div v-if="pending" class="bg-surface border border-border rounded-xl p-6 animate-pulse space-y-4">
-                <div class="h-6 w-1/3 bg-muted/20 rounded" />
-                <div class="h-10 w-2/3 bg-muted/20 rounded" />
-                <div class="grid grid-cols-2 gap-4 pt-4">
-                    <div v-for="n in 4" :key="n" class="h-16 bg-muted/20 rounded-lg" />
+            <ClientOnly>
+                <template #fallback>
+                    <div class="bg-surface border border-border rounded-xl p-6 animate-pulse space-y-4">
+                        <div class="h-6 w-1/3 bg-muted/20 rounded" />
+                        <div class="h-10 w-2/3 bg-muted/20 rounded" />
+                        <div class="grid grid-cols-2 gap-4 pt-4">
+                            <div v-for="n in 4" :key="n" class="h-16 bg-muted/20 rounded-lg" />
+                        </div>
+                    </div>
+                </template>
+
+                <div v-if="pending || (!info && !error)" class="bg-surface border border-border rounded-xl p-6 animate-pulse space-y-4">
+                    <div class="h-6 w-1/3 bg-muted/20 rounded" />
+                    <div class="h-10 w-2/3 bg-muted/20 rounded" />
+                    <div class="grid grid-cols-2 gap-4 pt-4">
+                        <div v-for="n in 4" :key="n" class="h-16 bg-muted/20 rounded-lg" />
+                    </div>
                 </div>
-            </div>
 
-            <div
-                v-else-if="error || !info"
-                class="bg-surface border border-border rounded-xl p-6 text-center text-muted">
-                Could not inspect connection metadata right now.
-            </div>
+                <div
+                    v-else-if="error || !info"
+                    class="bg-surface border border-border rounded-xl p-6 text-center text-muted">
+                    Could not inspect connection metadata right now.
+                </div>
 
-            <div v-else class="space-y-6">
+                <div v-else class="space-y-6">
                 <div class="bg-surface border border-border rounded-xl overflow-hidden">
                     <!-- IP Hero -->
                     <div class="p-6 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -168,7 +179,8 @@
                         </div>
                     </dl>
                 </div>
-            </div>
+                </div>
+            </ClientOnly>
         </div>
     </div>
 </template>

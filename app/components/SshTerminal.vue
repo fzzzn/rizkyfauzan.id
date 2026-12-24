@@ -102,7 +102,7 @@
                     <template v-else>
                         <div
                             ref="outputEl"
-                            class="p-3 sm:p-4 overflow-y-auto flex-1 space-y-2 leading-relaxed overscroll-contain min-h-0"
+                            class="terminal-scroll p-3 sm:p-4 overflow-y-auto flex-1 space-y-2 leading-relaxed overscroll-contain min-h-0"
                             @click="focusInput">
                             <div v-for="(entry, idx) in entries" :key="idx">
                                 <div v-if="entry.command !== undefined" class="flex items-start gap-2 min-w-0">
@@ -111,7 +111,7 @@
                                 </div>
                                 <pre
                                     v-if="entry.output"
-                                    class="whitespace-pre overflow-x-auto text-secondary mt-1 font-mono">{{ entry.output }}</pre>
+                                    class="terminal-pre whitespace-pre overflow-x-auto text-secondary mt-1 font-mono">{{ entry.output }}</pre>
                                 <a
                                     v-if="entry.link"
                                     :href="entry.link"
@@ -1136,7 +1136,8 @@ const executeProducer = async (
     }
 
     if (lower === 'cowsay' || lower.startsWith('cowsay ')) {
-        return { output: formatCowsay(raw.slice(6).trim() || getRandomQuote()) }
+        const width = window.innerWidth < 480 ? 32 : 46
+        return { output: formatCowsay(raw.slice(6).trim() || getRandomQuote(), width) }
     }
 
     if (lower === 'fortune') return { output: `"${getRandomQuote()}"` }
@@ -1373,3 +1374,19 @@ onUnmounted(() => {
     document.removeEventListener('keydown', onKeydown)
 })
 </script>
+
+<style scoped>
+.terminal-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border) transparent;
+}
+
+.terminal-pre {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
+.terminal-pre::-webkit-scrollbar {
+    display: none;
+}
+</style>

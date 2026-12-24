@@ -335,8 +335,8 @@ export const wrapText = (text: string, maxWidth = 46): string[] => {
     return lines
 }
 
-export const formatCowsay = (text: string): string => {
-    const lines = wrapText(text, 46)
+export const formatCowsay = (text: string, maxWidth = 46): string => {
+    const lines = wrapText(text, maxWidth)
     const width = Math.max(...lines.map(l => l.length), 1)
     const top = ` ${'_'.repeat(width + 2)}`
     const bottom = ` ${'-'.repeat(width + 2)}`

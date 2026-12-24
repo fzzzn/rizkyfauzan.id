@@ -83,7 +83,9 @@ export const useScrollReveal = (selector = '[data-reveal]', options: { auto?: bo
 
         context ??= gsap.context(() => {})
 
-        const scroller = document.querySelector<HTMLElement>('#main-scroll') ?? undefined
+        const scroller = window.matchMedia('(min-width: 1024px)').matches
+            ? (document.querySelector<HTMLElement>('#main-scroll') ?? undefined)
+            : undefined
 
         context.add(() => {
             groups.forEach((elements) => {
