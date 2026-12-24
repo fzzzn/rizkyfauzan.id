@@ -36,8 +36,7 @@ v-for="item in navItems" :key="item.title" :to="item.href" :class="[
 						class="inline-flex items-center justify-center gap-1.5 h-8 w-8 sm:w-auto sm:px-2.5 text-xs font-mono leading-none text-muted hover:text-fg hover:bg-fg/5 border border-border rounded-md transition-colors cursor-pointer"
 						aria-label="Open command palette"
 						@click="openCommandPalette">
-						<Icon name="heroicons:magnifying-glass" size="16" class="shrink-0 sm:hidden" aria-hidden="true" />
-						<Icon name="heroicons:magnifying-glass" size="14" class="hidden sm:block shrink-0" aria-hidden="true" />
+						<Icon name="heroicons:magnifying-glass" size="15" class="shrink-0" aria-hidden="true" />
 						<span class="hidden sm:inline">⌘K</span>
 					</button>
 					<button
