@@ -212,7 +212,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, type Ref, type ComputedRef } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, type Ref, type ComputedRef } from 'vue'
 import {
     resumeTranslations,
     resumeNavigationLinks,
@@ -269,8 +269,15 @@ useSchemaOrg([
 usePageOgImage('resume', 'Resume - Rizky Fauzan Hanif, Network Engineer')
 usePageBreadcrumb('Resume', '/resume')
 
-const removeSiteLocale = updateSiteConfig({
-    currentLocale: currentLang,
+let removeSiteLocale = updateSiteConfig({
+    currentLocale: currentLang.value,
+})
+
+watch(currentLang, (lang) => {
+    removeSiteLocale?.()
+    removeSiteLocale = updateSiteConfig({
+        currentLocale: lang,
+    })
 })
 
 useHead({
