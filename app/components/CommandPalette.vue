@@ -189,6 +189,7 @@ const commands = computed<CommandItem[]>(() => [
     { id: 'nav-resume', label: 'Resume', hint: '/resume', icon: 'heroicons:document-text', keywords: 'cv print', action: () => { router.push('/resume') } },
     { id: 'nav-net', label: 'Network Info', hint: '/net', icon: 'heroicons:globe-alt', keywords: 'ip ipv6 asn cloudflare connection', action: () => { router.push('/net') } },
     { id: 'nav-tools', label: 'Network Tools', hint: '/tools', icon: 'heroicons:wrench-screwdriver', keywords: 'dns ptr whois rdap ip asn subnet cidr ipv6 http headers redirect bgp rpki mac eui64 slaac', action: () => { router.push('/tools') } },
+    { id: 'nav-bgp', label: 'BGP Explorer', hint: '/bgp', icon: 'heroicons:share', keywords: 'bgp bgp.tools asn prefix route rpki roa peeringdb ixp looking glass as path irr ripestat', action: () => { router.push('/bgp') } },
     { id: 'nav-credits', label: 'Credits', hint: '/credits', icon: 'heroicons:heart', action: () => { router.push('/credits') } },
     {
         id: 'ext-notes',

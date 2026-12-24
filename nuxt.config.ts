@@ -184,6 +184,7 @@ export default defineNuxtConfig({
             { title: "Guestbook", href: "/guestbook", description: "Public guestbook with Google, GitHub, and Discord OAuth." },
             { title: "Network Info", href: "/net", description: "Live visitor IPv4/IPv6 dual-stack, ASN, TLS, Cloudflare PoP inspector, and edge RTT test." },
             { title: "Network Tools", href: "/tools", description: "DNS/PTR, RDAP/WHOIS, IP/ASN lookup, IPv4/IPv6 CIDR calculator, IPv6 normalizer, HTTP headers checker, BGP/RPKI lookup, and MAC to EUI-64 converter." },
+            { title: "BGP Explorer", href: "/bgp", description: "bgp.tools-style ASN and prefix explorer with PeeringDB IXPs, upstream/downstream neighbours, RPKI ROAs, IRR consistency, and live RIPE RIS AS paths." },
             { title: "Notes", href: "https://notes.rizkyfauzan.id", description: "Technical notes and documentation." },
           ],
         },

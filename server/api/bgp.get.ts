@@ -1,4 +1,22 @@
 import { isPublicIp, isValidIp, parseCidr } from '../../shared/utils/ip'
+import type {
+  BgpAsnResult,
+  BgpConsistencyPrefix,
+  BgpConsistencyResult,
+  BgpLookingGlassResult,
+  BgpLookingGlassRoute,
+  BgpNeighbour,
+  BgpPeeringDbInfo,
+  BgpPeeringFacility,
+  BgpPeeringIxp,
+  BgpPrefixResult,
+  BgpRelatedPrefix,
+  BgpRpkiEntry,
+  BgpViewResponse,
+  BgpVisibility,
+  BgpWhoisField,
+  BgpWhoisResult,
+} from '../../shared/utils/bgp'
 
 interface RipeStatEnvelope<T> {
   status?: string
@@ -15,7 +33,6 @@ interface RipePrefixOverview {
   announced?: boolean
   asns?: Array<{ asn: number; holder?: string }>
   resource?: string
-  actual_num_related?: number
 }
 
 interface RipeRpkiValidation {
@@ -32,56 +49,184 @@ interface RipeAsOverview {
   resource?: string
   holder?: string
   announced?: boolean
+  block?: {
+    resource?: string
+    desc?: string
+    name?: string
+  }
 }
 
 interface RipeAnnouncedPrefixes {
   prefixes?: Array<{ prefix?: string }>
 }
 
-export interface BgpRpkiEntry {
-  asn: string
-  prefix: string
-  status: string
-  roas: Array<{
-    origin: string
-    prefix: string
-    maxLength: number | null
-    validity: string
+interface RipeAsnNeighbours {
+  neighbour_counts?: {
+    left?: number
+    right?: number
+    uncertain?: number
+    unique?: number
+  }
+  neighbours?: Array<{
+    asn: number
+    type?: string
+    power?: number
+    v4_peers?: number
+    v6_peers?: number
   }>
 }
 
-export interface BgpPrefixResult {
-  kind: 'ip' | 'prefix'
-  query: string
-  prefix: string | null
-  announced: boolean
-  isLessSpecific: boolean
-  origins: Array<{ asn: string; holder: string | null }>
-  rpki: BgpRpkiEntry[]
+interface RipeAbuseContact {
+  abuse_contacts?: string[]
+  authoritative_rir?: string
 }
 
-export interface BgpAsnResult {
-  kind: 'asn'
-  query: string
-  asn: string
-  holder: string | null
-  announced: boolean
-  totalPrefixes: number
-  ipv4Count: number
-  ipv6Count: number
-  prefixes: Array<{ prefix: string; family: 'IPv4' | 'IPv6' }>
-  truncated: boolean
+interface RipeRoutingStatus {
+  visibility?: {
+    v4?: { ris_peers_seeing?: number; total_ris_peers?: number }
+    v6?: { ris_peers_seeing?: number; total_ris_peers?: number }
+  }
 }
 
-export type BgpLookupResult = BgpPrefixResult | BgpAsnResult
+interface RipeRelatedPrefixes {
+  prefixes?: Array<{
+    prefix?: string
+    origin_asn?: number | string
+    asn_origin?: string
+    relationship?: string
+  }>
+}
+
+interface RipeLookingGlassPeer {
+  asn_origin?: string
+  as_path?: string
+  community?: string | string[]
+  largeCommunity?: string | string[]
+  last_updated?: string
+  prefix?: string
+  peer?: string
+  origin?: string
+  next_hop?: string
+}
+
+interface RipeLookingGlass {
+  rrcs?: Array<{
+    rrc?: string
+    location?: string
+    peers?: RipeLookingGlassPeer[]
+  }>
+}
+
+interface RipeWhois {
+  authorities?: string[]
+  records?: Array<Array<{ key?: string; value?: string }>>
+  irr_records?: Array<Array<{ key?: string; value?: string }>>
+}
+
+interface RipeConsistency {
+  authority?: string
+  prefixes?: Array<{
+    prefix?: string
+    in_bgp?: boolean | string
+    in_whois?: boolean | string
+  }>
+}
+
+interface PeeringDbEnvelope<T> {
+  data?: T[]
+}
+
+interface PeeringDbIxLan {
+  id?: number
+  ix_id?: number
+  name?: string
+  ix_name?: string
+  ipaddr4?: string | null
+  ipaddr6?: string | null
+  speed?: number
+  is_rs_peer?: boolean
+  operational?: boolean
+}
+
+interface PeeringDbFac {
+  id?: number
+  fac_id?: number
+  name?: string
+  fac_name?: string
+  city?: string | null
+  country?: string | null
+}
+
+interface PeeringDbNet {
+  id?: number
+  asn?: number
+  name?: string
+  aka?: string
+  website?: string
+  looking_glass?: string
+  route_server?: string
+  irr_as_set?: string
+  info_type?: string
+  info_traffic?: string
+  info_ratio?: string
+  info_scope?: string
+  info_prefixes4?: number
+  info_prefixes6?: number
+  policy_general?: string
+  policy_url?: string
+  policy_contracts?: string
+  netixlan_set?: PeeringDbIxLan[]
+  netfac_set?: PeeringDbFac[]
+}
 
 const ASN_RE = /^(?:AS)?(\d{1,10})$/i
 const MAX_ASN = 4_294_967_295
-const MAX_PREFIX_LIST = 50
+const MAX_PREFIX_LIST = 250
+const MAX_CONSISTENCY_LIST = 200
+const MAX_LG_ROUTES = 120
 const MAX_RPKI_CHECKS = 4
+const MAX_IXP_LIST = 120
+const MAX_FAC_LIST = 100
+const MAX_RELATED_PREFIXES = 40
+const USER_AGENT = 'rizkyfauzan.id/1.0 (https://rizkyfauzan.id/bgp)'
 
-async function fetchRipeStat<T>(endpoint: string, params: Record<string, string>): Promise<T | null> {
+function isSafeHttpUrl(raw: string | undefined): string | null {
+  if (!raw || !raw.trim()) return null
+  try {
+    const parsed = new URL(raw.trim())
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : null
+  } catch {
+    return null
+  }
+}
+
+function normalizeFlag(value: boolean | string | undefined): boolean {
+  return value === true || String(value).toLowerCase() === 'true'
+}
+
+function splitCommunityTokens(raw: string | string[] | undefined): string[] {
+  if (!raw) return []
+  if (Array.isArray(raw)) {
+    return raw.map(item => String(item).trim()).filter(Boolean)
+  }
+  return raw.split(/\s+/).map(item => item.trim()).filter(Boolean)
+}
+
+function normalizeRecords(rawRecords: Array<Array<{ key?: string; value?: string }>> | undefined, maxCount: number): BgpWhoisField[][] {
+  if (!Array.isArray(rawRecords)) return []
+  return rawRecords
+    .slice(0, maxCount)
+    .map(group =>
+      (Array.isArray(group) ? group : [])
+        .filter((f): f is { key: string; value: string } => Boolean(f?.key && f?.value !== undefined && String(f.value).trim()))
+        .map(f => ({ key: String(f.key), value: String(f.value).trim() })),
+    )
+    .filter(group => group.length > 0)
+}
+
+async function fetchRipeStat<T>(endpoint: string, params: Record<string, string>, timeoutMs = 6000): Promise<T | null> {
   const url = new URL(`https://stat.ripe.net/data/${endpoint}/data.json`)
+  url.searchParams.set('sourceapp', 'rizkyfauzan.id')
   for (const [k, v] of Object.entries(params)) {
     url.searchParams.set(k, v)
   }
@@ -89,9 +234,9 @@ async function fetchRipeStat<T>(endpoint: string, params: Record<string, string>
   const response = await fetch(url.toString(), {
     headers: {
       'Accept': 'application/json',
-      'User-Agent': 'rizkyfauzan.id/1.0',
+      'User-Agent': USER_AGENT,
     },
-    signal: AbortSignal.timeout(6000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (!response.ok) return null
 
@@ -99,14 +244,109 @@ async function fetchRipeStat<T>(endpoint: string, params: Record<string, string>
   return payload.data ?? null
 }
 
+async function fetchPeeringDbNetwork(asnNumber: number): Promise<BgpPeeringDbInfo | null> {
+  try {
+    const response = await fetch(`https://www.peeringdb.com/api/net?asn=${asnNumber}&depth=2`, {
+      headers: {
+        'Accept': 'application/json',
+        'User-Agent': USER_AGENT,
+      },
+      signal: AbortSignal.timeout(5500),
+    })
+    if (!response.ok) return null
+    const payload = await response.json() as PeeringDbEnvelope<PeeringDbNet>
+    const net = payload.data?.[0]
+    if (!net) return null
+
+    const allIxps: BgpPeeringIxp[] = (Array.isArray(net.netixlan_set) ? net.netixlan_set : [])
+      .filter(item => typeof item?.id === 'number' || typeof item?.ix_id === 'number')
+      .map(item => ({
+        id: item.id ?? item.ix_id ?? 0,
+        name: (item.name || item.ix_name || `IX #${item.ix_id ?? item.id ?? 0}`).trim(),
+        ip4: item.ipaddr4?.trim() || null,
+        ip6: item.ipaddr6?.trim() || null,
+        speedMbps: typeof item.speed === 'number' && item.speed > 0 ? item.speed : 0,
+        isRsPeer: Boolean(item.is_rs_peer),
+        operational: item.operational !== false,
+      }))
+      .sort((a, b) => b.speedMbps - a.speedMbps || a.name.localeCompare(b.name))
+
+    const totalIxpSpeedMbps = allIxps.reduce((sum, ixp) => sum + ixp.speedMbps, 0)
+
+    const allFacilities: BgpPeeringFacility[] = (Array.isArray(net.netfac_set) ? net.netfac_set : [])
+      .filter(item => typeof item?.id === 'number' || typeof item?.fac_id === 'number')
+      .map(item => ({
+        id: item.id ?? item.fac_id ?? 0,
+        name: (item.name || item.fac_name || `Facility #${item.fac_id ?? item.id ?? 0}`).trim(),
+        city: item.city?.trim() || null,
+        country: item.country?.trim() || null,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+
+    return {
+      name: net.name?.trim() || null,
+      aka: net.aka?.trim() || null,
+      website: isSafeHttpUrl(net.website),
+      lookingGlass: isSafeHttpUrl(net.looking_glass),
+      routeServer: isSafeHttpUrl(net.route_server),
+      irrAsSet: net.irr_as_set?.trim() || null,
+      infoType: net.info_type?.trim() || null,
+      infoTraffic: net.info_traffic?.trim() || null,
+      infoRatio: net.info_ratio?.trim() || null,
+      infoScope: net.info_scope?.trim() || null,
+      infoPrefixes4: typeof net.info_prefixes4 === 'number' ? net.info_prefixes4 : null,
+      infoPrefixes6: typeof net.info_prefixes6 === 'number' ? net.info_prefixes6 : null,
+      policyGeneral: net.policy_general?.trim() || null,
+      policyUrl: isSafeHttpUrl(net.policy_url),
+      policyContracts: net.policy_contracts?.trim() || null,
+      totalIxpCount: allIxps.length,
+      totalIxpSpeedMbps,
+      totalFacilityCount: allFacilities.length,
+      ixps: allIxps.slice(0, MAX_IXP_LIST),
+      facilities: allFacilities.slice(0, MAX_FAC_LIST),
+      peeringDbUrl: `https://www.peeringdb.com/asn/${asnNumber}`,
+    }
+  } catch {
+    return null
+  }
+}
+
+async function fetchPeeringDbNames(asnNumbers: number[]): Promise<Map<number, string>> {
+  const result = new Map<number, string>()
+  const unique = Array.from(new Set(asnNumbers)).slice(0, 45)
+  if (!unique.length) return result
+  try {
+    const response = await fetch(`https://www.peeringdb.com/api/net?asn__in=${unique.join(',')}&fields=asn,name`, {
+      headers: {
+        'Accept': 'application/json',
+        'User-Agent': USER_AGENT,
+      },
+      signal: AbortSignal.timeout(4000),
+    })
+    if (!response.ok) return result
+    const payload = await response.json() as PeeringDbEnvelope<{ asn?: number; name?: string }>
+    for (const item of payload.data || []) {
+      if (typeof item?.asn === 'number' && item?.name?.trim()) {
+        result.set(item.asn, item.name.trim())
+      }
+    }
+  } catch {
+    // Neighbour names are optional enrichment.
+  }
+  return result
+}
+
 async function lookupAsn(asnNumber: number, rawQuery: string): Promise<BgpAsnResult> {
   const asnResource = `AS${asnNumber}`
-  const [overview, announced] = await Promise.all([
-    fetchRipeStat<RipeAsOverview>('as-overview', { resource: asnResource }),
-    fetchRipeStat<RipeAnnouncedPrefixes>('announced-prefixes', { resource: asnResource }),
+  const [overview, announced, neighboursData, abuseData, peeringDb] = await Promise.all([
+    fetchRipeStat<RipeAsOverview>('as-overview', { resource: asnResource }).catch(() => null),
+    fetchRipeStat<RipeAnnouncedPrefixes>('announced-prefixes', { resource: asnResource }).catch(() => null),
+    fetchRipeStat<RipeAsnNeighbours>('asn-neighbours', { resource: asnResource }).catch(() => null),
+    fetchRipeStat<RipeAbuseContact>('abuse-contact-finder', { resource: asnResource }).catch(() => null),
+    fetchPeeringDbNetwork(asnNumber),
   ])
 
-  if (!overview && !announced) {
+  if (!overview && !announced && !neighboursData) {
     throw createError({ statusCode: 502, statusMessage: 'RIPEstat BGP lookup failed.' })
   }
 
@@ -121,27 +361,81 @@ async function lookupAsn(asnNumber: number, rawQuery: string): Promise<BgpAsnRes
   const ipv4Count = allPrefixes.filter(p => p.family === 'IPv4').length
   const ipv6Count = allPrefixes.length - ipv4Count
 
+  const rawNeighbours = Array.isArray(neighboursData?.neighbours) ? neighboursData.neighbours : []
+  const byType = (type: 'left' | 'right' | 'uncertain', cap: number) =>
+    rawNeighbours
+      .filter(n => n.type === type && typeof n.asn === 'number')
+      .sort((a, b) => (b.power ?? 0) - (a.power ?? 0))
+      .slice(0, cap)
+
+  const leftRaw = byType('left', 30)
+  const rightRaw = byType('right', 30)
+  const uncertainRaw = byType('uncertain', 20)
+
+  const topAsnsForNames = [
+    ...leftRaw.slice(0, 18),
+    ...rightRaw.slice(0, 18),
+    ...uncertainRaw.slice(0, 9),
+  ].map(n => n.asn)
+  const nameMap = await fetchPeeringDbNames(topAsnsForNames)
+
+  const toNeighbour = (n: NonNullable<RipeAsnNeighbours['neighbours']>[number], type: 'left' | 'right' | 'uncertain'): BgpNeighbour => ({
+    asn: `AS${n.asn}`,
+    holder: nameMap.get(n.asn) ?? null,
+    type,
+    power: typeof n.power === 'number' ? n.power : 0,
+    v4Peers: typeof n.v4_peers === 'number' ? n.v4_peers : 0,
+    v6Peers: typeof n.v6_peers === 'number' ? n.v6_peers : 0,
+  })
+
   return {
     kind: 'asn',
     query: rawQuery,
     asn: asnResource,
-    holder: overview?.holder?.trim() || null,
+    asnNumber,
+    holder: overview?.holder?.trim() || peeringDb?.name || null,
     announced: Boolean(overview?.announced || allPrefixes.length > 0),
+    rirBlock: overview?.block?.resource
+      ? {
+          resource: overview.block.resource,
+          name: overview.block.name?.trim() || null,
+          desc: overview.block.desc?.trim() || null,
+        }
+      : null,
     totalPrefixes: allPrefixes.length,
     ipv4Count,
     ipv6Count,
     prefixes: allPrefixes.slice(0, MAX_PREFIX_LIST),
     truncated: allPrefixes.length > MAX_PREFIX_LIST,
+    neighbourCounts: neighboursData?.neighbour_counts
+      ? {
+          left: neighboursData.neighbour_counts.left ?? leftRaw.length,
+          right: neighboursData.neighbour_counts.right ?? rightRaw.length,
+          uncertain: neighboursData.neighbour_counts.uncertain ?? uncertainRaw.length,
+          unique: neighboursData.neighbour_counts.unique ?? rawNeighbours.length,
+        }
+      : null,
+    neighbours: {
+      left: leftRaw.map(n => toNeighbour(n, 'left')),
+      right: rightRaw.map(n => toNeighbour(n, 'right')),
+      uncertain: uncertainRaw.map(n => toNeighbour(n, 'uncertain')),
+    },
+    abuseContacts: Array.isArray(abuseData?.abuse_contacts) ? abuseData.abuse_contacts.filter(Boolean) : [],
+    authoritativeRir: abuseData?.authoritative_rir?.trim().toUpperCase() || null,
+    peeringDb,
   }
 }
 
 async function lookupIpOrPrefix(rawQuery: string, resource: string, kind: 'ip' | 'prefix', ipForFallback: string): Promise<BgpPrefixResult> {
-  const [netInfo, prefixOverview] = await Promise.all([
-    fetchRipeStat<RipeNetworkInfo>('network-info', { resource: kind === 'ip' ? resource : ipForFallback }),
-    fetchRipeStat<RipePrefixOverview>('prefix-overview', { resource }),
+  const [netInfo, prefixOverview, routingStatus, abuseData, relatedData] = await Promise.all([
+    fetchRipeStat<RipeNetworkInfo>('network-info', { resource: kind === 'ip' ? resource : ipForFallback }).catch(() => null),
+    fetchRipeStat<RipePrefixOverview>('prefix-overview', { resource }).catch(() => null),
+    fetchRipeStat<RipeRoutingStatus>('routing-status', { resource }).catch(() => null),
+    fetchRipeStat<RipeAbuseContact>('abuse-contact-finder', { resource }).catch(() => null),
+    fetchRipeStat<RipeRelatedPrefixes>('related-prefixes', { resource }).catch(() => null),
   ])
 
-  if (!netInfo && !prefixOverview) {
+  if (!netInfo && !prefixOverview && !routingStatus) {
     throw createError({ statusCode: 502, statusMessage: 'RIPEstat BGP lookup failed.' })
   }
 
@@ -182,22 +476,158 @@ async function lookupIpOrPrefix(rawQuery: string, resource: string, kind: 'ip' |
     }),
   )
 
+  const visibility: BgpVisibility | null = routingStatus?.visibility
+    ? {
+        v4Seeing: routingStatus.visibility.v4?.ris_peers_seeing ?? 0,
+        v4Total: routingStatus.visibility.v4?.total_ris_peers ?? 0,
+        v6Seeing: routingStatus.visibility.v6?.ris_peers_seeing ?? 0,
+        v6Total: routingStatus.visibility.v6?.total_ris_peers ?? 0,
+      }
+    : null
+
+  const relatedPrefixes: BgpRelatedPrefix[] = (Array.isArray(relatedData?.prefixes) ? relatedData.prefixes : [])
+    .filter(item => Boolean(item?.prefix))
+    .slice(0, MAX_RELATED_PREFIXES)
+    .map(item => ({
+      prefix: item.prefix!.trim(),
+      originAsn: item.origin_asn !== undefined && item.origin_asn !== null
+        ? (String(item.origin_asn).toUpperCase().startsWith('AS') ? String(item.origin_asn).toUpperCase() : `AS${item.origin_asn}`)
+        : null,
+      originHolder: item.asn_origin?.trim() || null,
+      relationship: item.relationship?.trim() || 'Related',
+    }))
+
   return {
     kind,
     query: rawQuery,
     prefix: coveringPrefix,
     announced: Boolean(prefixOverview?.announced || origins.length > 0),
     isLessSpecific: Boolean(prefixOverview?.is_less_specific),
+    isMoas: origins.length > 1,
     origins,
     rpki,
+    visibility,
+    relatedPrefixes,
+    abuseContacts: Array.isArray(abuseData?.abuse_contacts) ? abuseData.abuse_contacts.filter(Boolean) : [],
+    authoritativeRir: abuseData?.authoritative_rir?.trim().toUpperCase() || null,
   }
 }
 
-export default defineEventHandler(async (event): Promise<BgpLookupResult> => {
+async function lookupLookingGlass(resource: string): Promise<BgpLookingGlassResult> {
+  const data = await fetchRipeStat<RipeLookingGlass>('looking-glass', { resource }, 8000)
+  if (!data) {
+    throw createError({ statusCode: 502, statusMessage: 'RIPEstat Looking Glass query failed.' })
+  }
+
+  const rrcs = Array.isArray(data.rrcs) ? data.rrcs : []
+  const buckets = rrcs
+    .map(collector => ({
+      rrc: collector.rrc?.trim() || 'RRC',
+      location: collector.location?.trim() || 'Unknown',
+      peers: Array.isArray(collector.peers) ? collector.peers : [],
+    }))
+    .filter(bucket => bucket.peers.length > 0)
+
+  const totalPeers = buckets.reduce((sum, b) => sum + b.peers.length, 0)
+  const routes: BgpLookingGlassRoute[] = []
+
+  // Round-robin across RRC collectors so the capped list stays geographically diverse.
+  let round = 0
+  while (routes.length < MAX_LG_ROUTES) {
+    let added = false
+    for (const bucket of buckets) {
+      const peer = bucket.peers[round]
+      if (!peer) continue
+      added = true
+      routes.push({
+        rrc: bucket.rrc,
+        location: bucket.location,
+        peer: peer.peer?.trim() || 'Unknown',
+        asnOrigin: peer.asn_origin
+          ? (String(peer.asn_origin).toUpperCase().startsWith('AS') ? String(peer.asn_origin).toUpperCase() : `AS${peer.asn_origin}`)
+          : null,
+        asPath: (peer.as_path || '').trim().split(/\s+/).filter(Boolean),
+        communities: splitCommunityTokens(peer.community),
+        largeCommunities: splitCommunityTokens(peer.largeCommunity),
+        origin: peer.origin?.trim() || null,
+        nextHop: peer.next_hop?.trim() || null,
+        prefix: peer.prefix?.trim() || resource,
+        lastUpdated: peer.last_updated?.trim() || null,
+      })
+      if (routes.length >= MAX_LG_ROUTES) break
+    }
+    if (!added) break
+    round++
+  }
+
+  return {
+    kind: 'lg',
+    resource,
+    rrcCount: buckets.length,
+    peerCount: totalPeers,
+    routes,
+    truncated: totalPeers > routes.length,
+  }
+}
+
+async function lookupWhois(resource: string): Promise<BgpWhoisResult> {
+  const data = await fetchRipeStat<RipeWhois>('whois', { resource }, 7000)
+  if (!data) {
+    throw createError({ statusCode: 502, statusMessage: 'RIPEstat WHOIS query failed.' })
+  }
+
+  return {
+    kind: 'whois',
+    resource,
+    authorities: Array.isArray(data.authorities) ? data.authorities.map(a => a.toUpperCase()) : [],
+    records: normalizeRecords(data.records, 12),
+    irrRecords: normalizeRecords(data.irr_records, 15),
+  }
+}
+
+async function lookupConsistency(asnResource: string): Promise<BgpConsistencyResult> {
+  const data = await fetchRipeStat<RipeConsistency>('as-routing-consistency', { resource: asnResource }, 8000)
+  if (!data) {
+    throw createError({ statusCode: 502, statusMessage: 'RIPEstat IRR consistency query failed.' })
+  }
+
+  const all: BgpConsistencyPrefix[] = (Array.isArray(data.prefixes) ? data.prefixes : [])
+    .filter(item => Boolean(item?.prefix))
+    .map(item => ({
+      prefix: item.prefix!.trim(),
+      inBgp: normalizeFlag(item.in_bgp),
+      inWhois: normalizeFlag(item.in_whois),
+    }))
+
+  const inBothCount = all.filter(p => p.inBgp && p.inWhois).length
+  const inBgpOnlyCount = all.filter(p => p.inBgp && !p.inWhois).length
+  const inWhoisOnlyCount = all.filter(p => !p.inBgp && p.inWhois).length
+
+  // Show mismatches first so issues stand out immediately like bgp.tools.
+  const sorted = [...all].sort((a, b) => {
+    const aMismatch = a.inBgp !== a.inWhois ? 0 : 1
+    const bMismatch = b.inBgp !== b.inWhois ? 0 : 1
+    return aMismatch - bMismatch || a.prefix.localeCompare(b.prefix)
+  })
+
+  return {
+    kind: 'consistency',
+    resource: asnResource,
+    authority: data.authority?.trim().toUpperCase() || null,
+    inBothCount,
+    inBgpOnlyCount,
+    inWhoisOnlyCount,
+    prefixes: sorted.slice(0, MAX_CONSISTENCY_LIST),
+    truncated: sorted.length > MAX_CONSISTENCY_LIST,
+  }
+}
+
+export default defineEventHandler(async (event): Promise<BgpViewResponse> => {
   setResponseHeader(event, 'Cache-Control', 'public, max-age=300')
 
   const query = getQuery(event)
   const raw = typeof query.query === 'string' ? query.query.trim() : ''
+  const view = typeof query.view === 'string' ? query.view.toLowerCase() : 'overview'
 
   if (!raw) {
     throw createError({ statusCode: 400, statusMessage: 'Enter an IP address, CIDR prefix, or ASN.' })
@@ -209,6 +639,12 @@ export default defineEventHandler(async (event): Promise<BgpLookupResult> => {
     if (!Number.isSafeInteger(asnNumber) || asnNumber < 1 || asnNumber > MAX_ASN) {
       throw createError({ statusCode: 400, statusMessage: 'ASN must be between 1 and 4294967295.' })
     }
+    const asnResource = `AS${asnNumber}`
+    if (view === 'whois') return lookupWhois(asnResource)
+    if (view === 'consistency') return lookupConsistency(asnResource)
+    if (view === 'lg') {
+      throw createError({ statusCode: 400, statusMessage: 'Looking Glass AS paths require an IP address or CIDR prefix.' })
+    }
     return lookupAsn(asnNumber, raw)
   }
 
@@ -217,12 +653,23 @@ export default defineEventHandler(async (event): Promise<BgpLookupResult> => {
     if (!isPublicIp(cidr.ip)) {
       throw createError({ statusCode: 400, statusMessage: 'Only public IP prefixes can be queried in BGP.' })
     }
-    return lookupIpOrPrefix(raw, `${cidr.ip}/${cidr.prefix}`, 'prefix', cidr.ip)
+    const resource = `${cidr.ip}/${cidr.prefix}`
+    if (view === 'lg') return lookupLookingGlass(resource)
+    if (view === 'whois') return lookupWhois(resource)
+    if (view === 'consistency') {
+      throw createError({ statusCode: 400, statusMessage: 'IRR routing consistency requires an ASN.' })
+    }
+    return lookupIpOrPrefix(raw, resource, 'prefix', cidr.ip)
   }
 
   if (isValidIp(raw)) {
     if (!isPublicIp(raw)) {
       throw createError({ statusCode: 400, statusMessage: 'Only public IP addresses can be queried in BGP.' })
+    }
+    if (view === 'lg') return lookupLookingGlass(raw)
+    if (view === 'whois') return lookupWhois(raw)
+    if (view === 'consistency') {
+      throw createError({ statusCode: 400, statusMessage: 'IRR routing consistency requires an ASN.' })
     }
     return lookupIpOrPrefix(raw, raw, 'ip', raw)
   }

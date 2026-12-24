@@ -1,6 +1,6 @@
 import { featuredProjects, resumeTranslations } from '../data/resume.ts'
 
-export const VALID_ROUTES = ['/', '/about', '/projects', '/achievements', '/certificates', '/contact', '/guestbook', '/resume', '/net', '/tools', '/credits']
+export const VALID_ROUTES = ['/', '/about', '/projects', '/achievements', '/certificates', '/contact', '/guestbook', '/resume', '/net', '/tools', '/bgp', '/credits']
 
 export const ETC_FILES = ['/etc/os-release', '/etc/motd', '/etc/hosts']
 export const HOME_FILES = ['about.txt', 'projects.txt', 'skills.txt', 'certs.txt', 'contact.txt']

@@ -85,6 +85,13 @@ const PAGES = [
     title: 'DNS, BGP & Subnet Lab',
     description: 'DNS/PTR, RDAP, IP/ASN, CIDR subnetting, IPv6, HTTP headers, BGP/RPKI, and EUI-64.',
   },
+  {
+    slug: 'bgp',
+    path: '/bgp',
+    eyebrow: 'BGP EXPLORER',
+    title: 'ASN, Prefix & RPKI',
+    description: 'PeeringDB IXPs, neighbours, RPKI ROAs, IRR consistency, and live RIS AS paths.',
+  },
 ]
 
 const escapeXml = (str) =>

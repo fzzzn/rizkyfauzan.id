@@ -246,7 +246,7 @@
                     <NuxtLink
                         v-for="tool in quickTools"
                         :key="tool.id"
-                        :to="`/tools?tool=${tool.id}`"
+                        :to="tool.to"
                         class="px-3 py-1.5 min-h-[44px] sm:min-h-0 inline-flex items-center rounded-lg border border-border bg-bg/60 hover:bg-fg/5 text-xs font-mono text-secondary hover:text-fg transition-colors">
                         {{ tool.label }}
                     </NuxtLink>
@@ -260,14 +260,14 @@
 import { probeIpFamily, type IpFamily } from '~/utils/ip-probe'
 
 const quickTools = [
-    { id: 'dns', label: 'DNS Lookup' },
-    { id: 'whois', label: 'WHOIS / RDAP' },
-    { id: 'ip', label: 'IP / ASN' },
-    { id: 'subnet', label: 'Subnet Calc' },
-    { id: 'ipv6', label: 'IPv6 Helper' },
-    { id: 'headers', label: 'HTTP Headers' },
-    { id: 'bgp', label: 'BGP / RPKI' },
-    { id: 'mac', label: 'MAC / EUI-64' },
+    { id: 'dns', label: 'DNS Lookup', to: '/tools?tool=dns' },
+    { id: 'whois', label: 'WHOIS / RDAP', to: '/tools?tool=whois' },
+    { id: 'ip', label: 'IP / ASN', to: '/tools?tool=ip' },
+    { id: 'subnet', label: 'Subnet Calc', to: '/tools?tool=subnet' },
+    { id: 'ipv6', label: 'IPv6 Helper', to: '/tools?tool=ipv6' },
+    { id: 'headers', label: 'HTTP Headers', to: '/tools?tool=headers' },
+    { id: 'bgp', label: 'BGP Explorer', to: '/bgp' },
+    { id: 'mac', label: 'MAC / EUI-64', to: '/tools?tool=mac' },
 ]
 
 interface NetworkInfo {

@@ -54,6 +54,10 @@ const menuItems: MenuItem[] = [
         href: "/tools",
     },
     {
+        menu: "BGP",
+        href: "/bgp",
+    },
+    {
         menu: "Notes",
         href: "https://notes.rizkyfauzan.id",
         external: true,
