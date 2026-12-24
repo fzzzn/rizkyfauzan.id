@@ -72,7 +72,7 @@
                     <h3 class="mb-4 pb-2.5 border-b-2 border-black text-xl font-bold text-black">
                         {{ t.sections.softSkills }}
                     </h3>
-                    <ul class="list-disc list-inside [&>li]:my-1">
+                    <ul class="list-disc list-outside pl-5 [&>li]:my-1">
                         <li v-for="ability in t.keyAbilities" :key="ability" class="text-gray-800">
                             {{ ability }}
                         </li>
@@ -84,7 +84,7 @@
                     <h3 class="mb-4 pb-2.5 border-b-2 border-black text-xl font-bold text-black">
                         {{ t.sections.technicalSkills }}
                     </h3>
-                    <ul class="list-disc list-inside [&>li]:my-1">
+                    <ul class="list-disc list-outside pl-5 [&>li]:my-1">
                         <li v-for="skill in t.skills" :key="skill" class="text-gray-800">
                             {{ skill }}
                         </li>
@@ -108,7 +108,7 @@
                             {{ edu.relevantCoursework }}
                         </p>
                         <p v-if="edu.grade" class="text-gray-700 text-sm mb-2">{{ edu.grade }}</p>
-                        <ul v-if="edu.achievements" class="list-disc list-inside [&>li]:my-1">
+                        <ul v-if="edu.achievements" class="list-disc list-outside pl-5 [&>li]:my-1">
                             <li v-for="achievement in edu.achievements" :key="achievement" class="text-gray-800">
                                 {{ achievement }}
                             </li>
@@ -129,7 +129,7 @@
                             </div>
                             <p class="text-sm text-right font-semibold text-gray-700 min-w-fit">{{ exp.period }}</p>
                         </div>
-                        <ul class="list-disc list-inside [&>li]:my-1">
+                        <ul class="list-disc list-outside pl-5 [&>li]:my-1">
                             <li
                                 v-for="responsibility in exp.responsibilities"
                                 :key="responsibility"

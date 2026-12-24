@@ -30,7 +30,7 @@
                     <p class="text-secondary leading-relaxed text-sm sm:text-base mb-4">
                         {{ project.summary }}
                     </p>
-                    <ul class="space-y-1.5 text-sm text-secondary list-disc list-inside">
+                    <ul class="space-y-1.5 text-sm text-secondary list-disc list-outside pl-5">
                         <li v-for="point in project.highlights" :key="point">
                             {{ point }}
                         </li>
