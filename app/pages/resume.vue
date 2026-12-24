@@ -278,6 +278,9 @@ watch(currentLang, (lang) => {
     removeSiteLocale = updateSiteConfig({
         currentLocale: lang,
     })
+    if (import.meta.client) {
+        document.documentElement.lang = lang
+    }
 })
 
 useHead({
@@ -290,6 +293,9 @@ useHead({
 
 onUnmounted(() => {
     removeSiteLocale?.()
+    if (import.meta.client) {
+        document.documentElement.lang = 'en'
+    }
 })
 
 onMounted(() => {
@@ -302,6 +308,7 @@ onMounted(() => {
             currentLang.value = savedLang
         }
     }
+    document.documentElement.lang = currentLang.value
     setTimeout(() => {
         isReady.value = true
     }, 0)
