@@ -13,7 +13,7 @@
 
 				<!-- Mobile -->
 				<NuxtLink to="/" class="flex lg:hidden items-center absolute left-1/2 transform -translate-x-1/2">
-					<span class="text-xl uppercase font-[Inter] font-black tracking-tighter">rizkyfauzan.id</span>
+					<span class="text-base sm:text-xl uppercase font-[Inter] font-black tracking-tighter">rizkyfauzan.id</span>
 				</NuxtLink>
 
 				<!-- Desktop menu: absolutely centered, independent of logo and theme button.
@@ -33,11 +33,12 @@ v-for="item in navItems" :key="item.title" :to="item.href" :class="[
 				<div class="flex items-center gap-2">
 					<button
 						type="button"
-						class="hidden sm:inline-flex items-center justify-center gap-1.5 h-8 px-2.5 text-xs font-mono leading-none text-muted hover:text-fg hover:bg-fg/5 border border-border rounded-md transition-colors cursor-pointer"
+						class="inline-flex items-center justify-center gap-1.5 h-8 w-8 sm:w-auto sm:px-2.5 text-xs font-mono leading-none text-muted hover:text-fg hover:bg-fg/5 border border-border rounded-md transition-colors cursor-pointer"
 						aria-label="Open command palette"
 						@click="openCommandPalette">
-						<Icon name="heroicons:magnifying-glass" size="14" class="shrink-0" aria-hidden="true" />
-						<span>⌘K</span>
+						<Icon name="heroicons:magnifying-glass" size="16" class="shrink-0 sm:hidden" aria-hidden="true" />
+						<Icon name="heroicons:magnifying-glass" size="14" class="hidden sm:block shrink-0" aria-hidden="true" />
+						<span class="hidden sm:inline">⌘K</span>
 					</button>
 					<button
 						type="button"
